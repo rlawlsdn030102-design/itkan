@@ -79,8 +79,14 @@ class TracedAiService extends AiService {
   });
   final decoded = <Map<String, dynamic>>[];
   @override
-  Future<Map<String, dynamic>> requestStructured(String prompt) async {
-    final result = await super.requestStructured(prompt);
+  Future<Map<String, dynamic>> requestStructured(
+    String prompt, {
+    bool jsonObject = true,
+  }) async {
+    final result = await super.requestStructured(
+      prompt,
+      jsonObject: jsonObject,
+    );
     decoded.add(result);
     return result;
   }

@@ -1,10 +1,25 @@
-# 잇칸 (EATKAN)
+# 잇칸 (EATKAN) — 대화형 AI 주방 에이전트
 
-냉장고·냉동실·팬트리의 식재료를 관리하는 Flutter 기반 Android 앱입니다. 재료를 구매한 묶음별로 수량과 날짜를 기록하고, 요리에 사용한 양과 장보기에서 실제로 입고한 양을 재고에 반영합니다. 팀 프로젝트 멘토링 제출용 소스입니다.
+냉장고·냉동실·팬트리의 식재료를 관리하고, 멀티모달 AI로 **사진 스캔 입고 → 대화형 복합 명령 실행 → 임박 재료 구출 및 맞춤 레시피 추천 → 음성 조리 코치 → 장보기·쇼핑몰 연결**까지 주방의 전체 흐름을 하나로 잇는 Flutter 기반 Android 앱입니다.
 
-## 실행
+> 2026학년도 2학기 모바일프로그래밍 팀프로젝트 최종 제출 소스 (8팀: 김진우, 김민규, 김준서)
 
-개발 환경은 Flutter 3.47.2, Dart 3.13.2, Android SDK 36입니다. Android 7.0(API 24) 이상 기기 또는 에뮬레이터를 연결한 뒤 저장소 루트에서 실행합니다.
+## 핵심 AI·API 활용 구조
+
+| 기능 | 활용 API / 기술 | 입력 → AI 작업 → 앱 검증·반영 |
+|---|---|---|
+| **식재료·냉장고 사진 AI 스캔** | OpenAI Responses API (**Vision** 멀티모달) | 식재료/냉장고/식품 라벨 사진 → 품목·수량·분류·보관위치·인쇄된 소비기한 구조화 → 후보 확인 화면에서 사용자 검증 후 일괄 입고 |
+| **복합 주방 에이전트 플랜** | OpenAI Responses API (**JSON Output** + 대화 맥락) | 한 문장 복합 요청(예: *"두부 100g 썼고 15분 요리 추천해서 없는 재료 장보기에 담아줘"*) → 단계별 실행 계획 생성 → 사용자 체크·승인 후 순차 실행 및 되돌리기(Undo) |
+| **대화형 주방 어시스턴트** | OpenAI Responses API + STT (`speech_to_text`) + TTS (`flutter_tts`) | 텍스트/음성 자연어 명령·후속 질문 → 15종 구조화 의도 해석 → 실행 전 승인 카드·버전 충돌 검사·Undo |
+| **임박 재료 구출 & 맞춤 레시피 추천·수정** | OpenAI Responses API (`json_object`) | D-3 임박 재료 / 다중 선택 묶음·인분·시간·도구·알레르기 → 보관 연장 팁 & 레시피 생성/수정 → 앱 후검증(인분·시간·선택 재료·제외 성분) 후 저장·조리 차감 |
+| **영수증 OCR + AI 구조화 입고** | Google ML Kit 한국어 OCR + OpenAI Responses API | 영수증 촬영/선택 → 온디바이스 개인정보 마스킹·원문 편집 → AI 품목 구조화 & 원문 근거(`evidence`) 대조 → 확인 후 입고 |
+| **소비 기록 기반 AI 조언 & 쇼핑 연결** | OpenAI Responses API + Android 알림 + 쇼핑몰 딥링크 | 최근 30일 사용·폐기 집계 근거 ID 기반 행동 조언 / 부족 재료 합산 및 쿠팡·네이버쇼핑·컬리 연결 |
+
+## 실행 방법
+
+개발 환경은 **Flutter 3.47.2, Dart 3.13.2, Android SDK 36, Node.js 24**입니다. Android 7.0(API 24) 이상 기기 또는 에뮬레이터를 연결한 뒤 저장소 루트에서 실행합니다.
+
+### 1. 기본 실행 (API 키 없이 로컬/체험 모드 확인)
 
 ```sh
 flutter pub get --enforce-lockfile
@@ -12,17 +27,40 @@ flutter devices
 flutter run
 ```
 
-여러 기기가 연결되어 있으면 `flutter run -d <기기 ID>`로 선택합니다. 첫 화면에서 샘플 주방을 열거나 **내 재료 등록부터 시작**을 눌러 직접 입력할 수 있습니다. 기본 시연에는 API 키가 필요하지 않습니다.
+여러 기기가 연결되어 있으면 `flutter run -d <기기 ID>`로 선택합니다. 첫 화면에서 샘플 주방을 열거나 **내 재료 등록부터 시작**을 눌러 직접 입력할 수 있습니다.
 
-## 시연 흐름
+### 2. 실시간 OpenAI API 연결 실행 (권장 시연 방식)
 
-1. **재고 등록**에서 이름·수량·위치를 직접 입력하거나 한국어 영수증 사진에서 인식한 품목을 확인해 입고합니다.
-2. **AI 요리**에서 예시 레시피를 열고 조리 단계를 진행합니다. 조리 완료 화면에서 실제로 사용한 묶음과 양을 확인하면 재고가 갱신됩니다.
-3. **장보기**에서 부족한 재료를 확인하거나 항목을 직접 추가합니다. 쇼핑몰 검색은 쿠팡·네이버쇼핑·컬리로 연결됩니다. 물건을 받은 뒤 입고를 확정하면 재고에 반영됩니다.
+제공자 API 키가 모바일 APK에 포함되지 않도록, 개발 PC의 로컬 Node 중계(`tool/local_ai_proxy.mjs`)가 OpenAI Responses API(텍스트·Vision 멀티모달·JSON 출력)를 중계합니다.
 
-## 코드와 검증
+1. `config/ai.example.json`을 `config/ai.local.json`으로 복사하고 값을 채웁니다.
+   ```json
+   {
+     "AI_BASE_URL": "https://api.openai.com/v1/responses",
+     "AI_API_FORMAT": "response",
+     "AI_MODEL": "gpt-4o-mini",
+     "AI_API_KEY": "<본인 또는 테스트용 OpenAI API Key>"
+   }
+   ```
+   *(주의: `AI_API_FORMAT`은 반드시 `"response"`로 설정해야 하며, `config/ai.local.json`은 `.gitignore`로 자동 제외됩니다.)*
+2. Android 기기 또는 에뮬레이터를 연결한 뒤 실행 스크립트를 실행합니다.
+   - **macOS / Linux**: `sh tools/run_ai_local.sh`
+   - **Windows PowerShell**: `.\tools\run_ai_local.ps1`
+3. 앱의 **AI 요리** 탭 상단 배지에서 **실시간 AI 연결됨 · 모델명 (Vision)** 상태를 확인할 수 있습니다.
 
-앱은 `lib/`, Android 연동은 `android/`, 회귀 테스트는 `test/`에 있습니다. 로컬 AI 중계와 관련 테스트는 `tool/`에 있습니다.
+## 주요 시연 흐름
+
+1. **재료 채우기 → 식재료·냉장고 사진 AI 스캔** (또는 영수증 OCR): 사진 속 식재료를 Vision AI가 인식해 후보 화면에서 확인 후 냉장고 선반에 일괄 입고합니다.
+2. **AI 요리 → 오늘의 임박 재료 구출**: D-3 이내 임박 재료를 원탭으로 묶어 보관 연장 팁과 임박 재료 최다 소진 레시피를 추천받습니다.
+3. **주방 대화(마이크/채팅) → 복합 명령 에이전트 플랜**: *"두부 100g 썼고 남은 재료로 15분 요리 추천해서 없는 재료 장보기에 담아줘"* 입력 시 단계별 실행 계획 카드가 제시되며, 승인 시 재고 차감 → 레시피 추천 → 부족 재료 장보기 담기가 순서대로 실행됩니다.
+4. **조리 모드 & 장보기 연결**: 단계별 AI 음성 요리 코치로 조리를 진행하고 실제 사용량을 소비기한 우선 묶음으로 차감하며, 장보기에서 쿠팡·네이버쇼핑·컬리로 이동해 구매·부분 입고를 완료합니다.
+
+## 프로젝트 구조와 자동 검증
+
+- `lib/models/`: 재고(`inventory.dart`), 레시피(`recipe.dart`), 장보기(`shopping.dart`), 대화·실행 계획(`assistant_command.dart`)
+- `lib/services/`: AI 통신·Vision·구출(`ai_service.dart`), 대화·멀티스텝 계획(`assistant_service.dart`), OCR·Vision 입고(`intake_ai_service.dart`), 소비 조언(`insight_ai_service.dart`), SQLite 저장소(`inventory_store.dart`), 장보기(`shopping_store.dart`), 알림(`reminder_service.dart`)
+- `lib/screens/` · `lib/widgets/` · `lib/design/`: 냉장고 문 열림·선반 UI, 입고/후보 확인, AI 요리/조리 코치, 대화형 에이전트, 장보기 화면
+- `tool/` · `tools/`: 로컬 AI 중계(`local_ai_proxy.mjs`), 중계 테스트, macOS/Windows 실행 스크립트
 
 ```sh
 flutter analyze
@@ -30,13 +68,4 @@ flutter test
 node --test tool/local_ai_proxy.test.mjs
 ```
 
-Node.js 24는 로컬 AI 중계와 해당 테스트에 사용합니다. 릴리스 APK 빌드와 서명 방법은 [Android 릴리스 안내](android/RELEASE.md)에 있습니다.
-
-## 선택 기능인 온라인 AI 연결
-
-온라인 추천과 대화 해석을 사용하려면 개발 PC에 `config/ai.example.json`을 `config/ai.local.json`으로 복사합니다. `AI_BASE_URL`에 `https://api.openai.com/v1/responses`, `AI_API_FORMAT`에 `response`를 입력하고, `AI_MODEL`과 `AI_API_KEY`는 사용할 계정의 값으로 설정합니다. 제공자 키는 PC의 중계 프로세스에서 읽습니다.
-
-- macOS에서는 Android 기기를 연결하고 `sh tools/run_ai_local.sh`를 실행합니다.
-- Windows PowerShell에서는 Android 기기를 연결하고 `.\tools\run_ai_local.ps1`을 실행합니다.
-
-온라인 기능을 요청하면 해당 기능에 필요한 질문과 재료 정보가 제공자에게 전송되며 계정의 API 사용량이 발생할 수 있습니다.
+릴리스 APK 빌드와 서명 방법은 [Android 릴리스 안내](android/RELEASE.md)를 참고하세요.

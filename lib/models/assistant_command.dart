@@ -284,3 +284,29 @@ class AssistantMemory {
     recommendation = null;
   }
 }
+
+class AssistantPlanStep {
+  const AssistantPlanStep({
+    required this.title,
+    required this.command,
+    this.reason = '',
+  });
+  final String title;
+  final AssistantCommand command;
+  final String reason;
+}
+
+class AssistantActionPlan {
+  const AssistantActionPlan({
+    required this.summary,
+    required this.steps,
+    required this.originalText,
+    required this.isDemo,
+    required this.memoryRevision,
+  });
+  final String summary;
+  final List<AssistantPlanStep> steps;
+  final String originalText;
+  final bool isDemo;
+  final int memoryRevision;
+}

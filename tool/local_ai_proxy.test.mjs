@@ -132,3 +132,24 @@ test('explicit weak client tokens are rejected instead of silently disabling aut
     assert.throws(() => createAiProxy(async () => ({ answer: 'ok' }), { authToken }), TypeError);
   }
 });
+
+test('vision imageDataUrl and jsonObject flags are validated and forwarded', async (t) => {
+  const seen = [];
+  const client = await start(t, async (text, options) => {
+    seen.push({ text, options });
+    return { answer: '{"candidates":[]}' };
+  }, { model: 'gpt-4o-mini' });
+  const health = await client.health();
+  assert.equal(health.model, 'gpt-4o-mini');
+  assert.deepEqual(health.capabilities, { vision: true, jsonObject: true });
+
+  // Invalid image data URLs are rejected before budget consumption.
+  assert.equal((await client.call({ text: 'scan', imageDataUrl: 'https://evil.example/a.jpg' })).status, 400);
+  assert.equal((await client.call({ text: 'scan', imageDataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' })).status, 400);
+  assert.equal((await client.health()).limits.attempted, 0);
+
+  const validImage = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const ok = await client.call({ text: 'scan fridge', imageDataUrl: validImage, jsonObject: true });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(seen, [{ text: 'scan fridge', options: { imageDataUrl: validImage, jsonObject: true } }]);
+});

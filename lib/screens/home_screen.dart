@@ -29,6 +29,7 @@ import '../services/inventory_store.dart';
 import '../services/ai_service.dart';
 import '../services/cooking_preferences.dart';
 import '../services/intake_ai_service.dart';
+import '../widgets/ai_status_banner.dart';
 import '../widgets/common.dart';
 import 'batch_form.dart';
 import 'intake_screen.dart';
@@ -173,6 +174,8 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() {
       recommendationEpoch++;
       recipes = [];
+      rescueBrief = null;
+      rescueError = '';
       selectedBatchIds.retainAll(store.activeBatches.map((b) => b.id));
     });
   }
@@ -187,6 +190,8 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     resultConditions.clear();
     resultConversation.clear();
     recipes = [];
+    rescueBrief = null;
+    rescueError = '';
     aiError = '';
     recommendationEpoch++;
   }
@@ -246,6 +251,73 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<String> allergies = [];
   List<Map<String, dynamic>> shopping = [];
   late final ai = widget.aiService ?? AiService();
+  AiConnectionStatus? _aiStatus;
+  ExpiringRescueBrief? rescueBrief;
+  String rescueError = '';
+
+  List<InventoryBatch> get expiringSoonBatches {
+    final soon = store.activeBatches.where((b) {
+      final days = b.daysRemaining();
+      return days != null && days >= 0 && days <= 3;
+    }).toList()..sort(compareBatchExpiry);
+    return soon;
+  }
+
+  Future<void> refreshAiStatus() async {
+    final next = await ai.checkConnectionStatus();
+    if (mounted) setState(() => _aiStatus = next);
+  }
+
+  Future<void> rescueExpiringItems() async {
+    if (busy) return;
+    final soon = expiringSoonBatches;
+    if (soon.isEmpty) return;
+    final demo = store.isDemo;
+    setState(() {
+      selectedBatchIds
+        ..clear()
+        ..addAll(soon.take(4).map((b) => b.id));
+      useSelectedIngredients = true;
+      selectingIngredients = false;
+      recommendationEpoch++;
+      rescueError = '';
+      aiError = '';
+      if (!ai.isConfigured) {
+        preferences = '${soon.take(3).map((b) => b.name).join(', ')} 임박 재료 우선 소진';
+        preferenceVersion++;
+      }
+    });
+    if (!ai.isConfigured) return;
+    final epoch = recommendationEpoch;
+    setState(() {
+      busy = true;
+      networkBusy = true;
+    });
+    try {
+      final brief = await ai.rescueExpiring(soon, allergies: allergies);
+      if (!mounted || epoch != recommendationEpoch || demo != store.isDemo) {
+        return;
+      }
+      setState(() {
+        rescueBrief = brief;
+        preferences = brief.suggestedPreference;
+        preferenceVersion++;
+        busy = false;
+        networkBusy = false;
+      });
+      await recommend();
+    } catch (e) {
+      if (mounted && epoch == recommendationEpoch && demo == store.isDemo) {
+        setState(() {
+          rescueError = e is FormatException
+              ? e.message
+              : '임박 재료 구출 브리핑을 불러오지 못했어요. 연결을 확인하고 다시 시도해주세요.';
+          busy = false;
+          networkBusy = false;
+        });
+      }
+    }
+  }
   InventoryStore get store => widget.store;
   String get shoppingKey => 'shopping_${store.isDemo ? 'demo' : 'real'}';
   String get recipesKey => 'recipes_${store.isDemo ? 'demo' : 'real'}';
@@ -267,6 +339,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     inventoryStamp = _stamp();
     store.addListener(inventoryChanged);
     loadPreferences();
+    if (ai.isLoopbackProxy) refreshAiStatus();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) recoverPendingIntake(context, store);
     });
@@ -702,9 +775,11 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     ),
   );
-  Widget aiPage() => ListView(
+  Widget aiPage() => SingleChildScrollView(
     padding: const EdgeInsets.all(20),
-    children: [
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
       Text('오늘은 무엇을 만들까요?', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 6),
       const Text(
@@ -897,6 +972,26 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ),
       if (aiError.isNotEmpty) InfoBox(aiError, icon: Icons.cloud_off_outlined),
+      Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: AiStatusBadge(
+          status: _aiStatus ?? ai.initialStatus,
+          onRefresh: ai.isConfigured ? refreshAiStatus : null,
+        ),
+      ),
+      if (expiringSoonBatches.isNotEmpty &&
+          (recipes.isEmpty || rescueBrief != null || rescueError.isNotEmpty))
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: ExpiringRescueCard(
+            expiringBatches: expiringSoonBatches,
+            aiConfigured: ai.isConfigured,
+            busy: busy,
+            brief: rescueBrief,
+            error: rescueError,
+            onRescue: rescueExpiringItems,
+          ),
+        ),
       resumeCooking(),
       if (recipes.isNotEmpty)
         Padding(
@@ -984,7 +1079,8 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ),
       ),
-    ],
+      ],
+    ),
   );
   Future<void> reviseRecipe(Recipe original) async {
     final epoch = recommendationEpoch;

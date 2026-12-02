@@ -44,9 +44,317 @@ class AssistantService {
   static bool isMultiItemIntake(String text) =>
       !_shoppingDestination.hasMatch(text) &&
       _recipeShoppingCommand(text) == null &&
+      !RegExp(
+        r'썼|쓰고|사용|소비|먹었|먹고|차감|폐기|버렸|버리고|옮겨|옮기|이동|추천|레시피',
+      ).hasMatch(text) &&
       RegExp(r'추가|등록|넣어').hasMatch(text) &&
       (RegExp(r'\d+(?:\.\d+)?\s*(kg|ml|g|L|개|팩)').allMatches(text).length > 1 ||
           RegExp(r',|그리고|하고').hasMatch(text));
+
+  static final _clauseSplitter = RegExp(
+    r'\s*(?:그리고|하고요?|한\s*뒤에?|한\s*다음에?|,|(?<!\d)\.(?!\d)|[\r\n]+)\s*|\s+(?:다음에?|후에?|겸)\s+|(?<=[가-힣])이랑\s+|(?<=[가-힣]고)\s+',
+  );
+
+  static const Set<AssistantIntent> _allowedPlanIntents = {
+    AssistantIntent.consume,
+    AssistantIntent.discard,
+    AssistantIntent.update,
+    AssistantIntent.move,
+    AssistantIntent.create,
+    AssistantIntent.recommend,
+    AssistantIntent.recipeShopping,
+    AssistantIntent.shopping,
+    AssistantIntent.search,
+    AssistantIntent.expiring,
+    AssistantIntent.coach,
+  };
+
+  static List<String> _splitMultiStepClauses(String text) {
+    final trimmed = text.trim().replaceAll(RegExp(r'[.!?]+$'), '');
+    if (trimmed.isEmpty) return const [];
+    return trimmed
+        .split(_clauseSplitter)
+        .map((c) => c.trim())
+        .where((c) => c.isNotEmpty)
+        .toList();
+  }
+
+  static String? _actionFamily(String clause) {
+    final c = clause.trim();
+    if (c.isEmpty) return null;
+    if (RegExp(
+      r'^(?:요리|조리)\s*(?:시작|완료)|(?:다음|이전)\s*단계|일시\s*정지|계속\s*(?:하기|해|요리)',
+    ).hasMatch(c)) {
+      return null;
+    }
+    if (_shoppingDestination.hasMatch(c) || RegExp(r'담아|담기').hasMatch(c)) {
+      return 'shopping';
+    }
+    if (RegExp(r'추천|요리|레시피|만들|뭐\s*먹').hasMatch(c)) {
+      return 'recommend';
+    }
+    if (RegExp(r'썼|쓰고|사용|소비|먹었|먹고|차감').hasMatch(c)) {
+      return 'consume';
+    }
+    if (RegExp(r'폐기|버렸|버리고|버려').hasMatch(c)) {
+      return 'discard';
+    }
+    if (RegExp(r'옮겨|옮기|이동').hasMatch(c)) {
+      return 'move';
+    }
+    if (RegExp(r'추가|등록|넣어').hasMatch(c)) {
+      return 'create';
+    }
+    if (RegExp(r'수정|변경|맞춰').hasMatch(c)) {
+      return 'update';
+    }
+    if (RegExp(r'임박|먼저\s*먹|소비기한').hasMatch(c)) {
+      return 'expiring';
+    }
+    if (RegExp(r'있어|남았|찾아|조회').hasMatch(c)) {
+      return 'search';
+    }
+    return null;
+  }
+
+  static bool looksLikeMultiStep(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || isMultiItemIntake(trimmed)) return false;
+    final clauses = _splitMultiStepClauses(trimmed);
+    if (clauses.length < 2) return false;
+    final families = <String>{};
+    for (final clause in clauses) {
+      final family = _actionFamily(clause);
+      if (family != null) families.add(family);
+    }
+    return families.length >= 2;
+  }
+
+  static String _normalizeLocalClause(String raw) {
+    var s = raw.trim().replaceAll(RegExp(r'[.!?]+$'), '');
+    s = s.replaceFirst(RegExp(r'^(?:나서|그다음에?|그리고|또|이어서)\s+'), '');
+    if (!_missingIngredients.hasMatch(s)) {
+      final destFirst = RegExp(
+        r'^(?:장바구니|장보기(?:\s*목록)?)(?:에다가|에|으로|로)?\s+(.+?)\s*(?:담아|담기|넣어|넣기|추가)(?:해\s*줘요?|해\s*주세요|해\s*줘|줘요?|주세요|해)?$',
+      ).firstMatch(s);
+      if (destFirst != null) {
+        return '${destFirst.group(1)!.trim()} 장보기 추가';
+      }
+    }
+    if (_shoppingDestination.hasMatch(s) || _missingIngredients.hasMatch(s)) {
+      s = s.replaceFirst(RegExp(r'(?:담아주고|담아줘요|담고)$'), '담아줘');
+      return s;
+    }
+    s = s.replaceFirst(
+      RegExp(
+        r'(?:쓰고|썼고|썼어요?|썼음|썼|사용하고|사용했고|사용했어요?|소비하고|차감하고|차감해\s*줘요?|차감해\s*줘)$',
+      ),
+      '사용',
+    );
+    s = s.replaceFirst(RegExp(r'(?:먹고|먹었고|먹었어요?)$'), '먹었어');
+    s = s.replaceFirst(
+      RegExp(
+        r'(?:버리고|버렸고|버렸어요?|버려\s*줘요?|버려|폐기하고|폐기했고|폐기해\s*줘요?|폐기해\s*줘)$',
+      ),
+      '폐기',
+    );
+    s = s.replaceFirst(
+      RegExp(
+        r'(?:옮기고|옮겨\s*주고|옮겨\s*줘요?|옮겨\s*줘|옮겨|이동하고|이동해\s*줘요?|이동해\s*줘)$',
+      ),
+      '이동',
+    );
+    s = s.replaceFirst(
+      RegExp(
+        r'(?:추가하고|추가해\s*줘요?|추가해\s*줘|등록하고|등록해\s*줘요?|등록해\s*줘)$',
+      ),
+      '추가',
+    );
+    s = s.replaceFirst(
+      RegExp(r'(?:추천해\s*주고|추천하고|추천해\s*줘요?|추천해\s*줘)$'),
+      '추천해줘',
+    );
+    return s.trim();
+  }
+
+  static String _stepLabel(AssistantCommand command) {
+    final qty = command.quantity == null
+        ? ''
+        : ' ${formatQuantity(command.quantity!)}${command.unit ?? ''}';
+    return switch (command.intent) {
+      AssistantIntent.consume => '${command.item}$qty 사용 처리',
+      AssistantIntent.discard => '${command.item}$qty 폐기 처리',
+      AssistantIntent.update => '${command.item}$qty 수량 수정',
+      AssistantIntent.move =>
+        '${command.item} ${command.storage?.label ?? '보관함'} 이동',
+      AssistantIntent.create => '${command.item}$qty 재고 추가',
+      AssistantIntent.recommend => '${command.maxMinutes}분 이내 요리 추천',
+      AssistantIntent.recipeShopping =>
+        command.item.isNotEmpty
+            ? '${command.item} 부족 재료 장보기 추가'
+            : '추천 요리 부족 재료 장보기 추가',
+      AssistantIntent.shopping => '${command.item}$qty 장보기 추가',
+      AssistantIntent.search =>
+        command.item.isNotEmpty ? '${command.item} 재고 조회' : '재고 조회',
+      AssistantIntent.expiring => '소비기한 임박 재료 확인',
+      AssistantIntent.coach => '요리 질문 답변',
+      _ => '주방 작업 실행',
+    };
+  }
+
+  Future<AssistantActionPlan?> planMultiStep(
+    String input, {
+    required bool useAi,
+    Recipe? recipe,
+    int? recipeStep,
+  }) async {
+    memory.syncMode(store.isDemo);
+    final trimmed = input.trim();
+    if (trimmed.isEmpty || trimmed.length > 2000) return null;
+    if (!looksLikeMultiStep(trimmed)) return null;
+    final initialContext = requestContext;
+    final initialDemo = store.isDemo;
+    final initialRevision = memory.revision;
+
+    if (useAi) {
+      final inventoryRows = _boundedItems(
+        store.activeBatches.map(
+          (b) => {
+            'id': b.id,
+            'name': b.name,
+            'storage': b.storageType.name,
+            if (b.quantityMode == QuantityMode.measured) ...{
+              'quantity': b.quantity,
+              'unit': b.unit,
+            } else
+              'stockLevel': b.stockLevel.name,
+          },
+        ),
+        24000,
+      );
+      final data = await ai.requestStructured(
+        '''사용자의 복합 주방 요청을 실제로 실행하지 말고 최대 4단계의 순서 있는 실행 계획 JSON으로만 분해하세요.
+형식: {"summary":"계획 한 줄 요약","plan":[{"title":"1단계 설명","reason":"이유","command":{"intent":"..."}}]}
+허용 intent: ${_allowedPlanIntents.map((i) => i.name).join(', ')}.
+규칙:
+- 각 단계의 command 허용 필드: intent,item,batchId,batchIds,excludedIngredients,quantity,unit,storage,days,servings,maxMinutes,recipeIndex,question,preferences,equipment,refineRecommendation.
+- 필드 타입은 엄격합니다. intent/item/batchId/unit/storage/question/preferences/equipment는 반드시 문자열(String)이며 빈 경우 생략하세요. preferences에 객체({})나 equipment에 배열([])을 넣지 마세요. batchIds/excludedIngredients만 문자열 배열입니다. quantity는 양수 숫자, days/servings/maxMinutes/recipeIndex는 양의 정수, refineRecommendation은 boolean입니다.
+- 정확한 단계 예: {"title":"두부 100g 차감","reason":"사용한 양 반영","command":{"intent":"consume","item":"두부","quantity":100,"unit":"g"}} 및 {"title":"15분 요리 추천","reason":"남은 재료 활용","command":{"intent":"recommend","maxMinutes":15,"preferences":"간단한 한 끼"}}.
+- 허용되지 않은 필드나 삭제·대량폐기 명령은 절대 포함하지 마세요.
+- storage는 fridge/freezer/pantry, unit은 개/팩/g/kg/ml/L만 사용하세요.
+- 수량이나 날짜가 명시되지 않았으면 추측하지 말고 생략하세요.
+- 재고 변경 → 요리 추천 → 부족 재료 장보기(recipeShopping)처럼 의존 순서대로 배치하세요.
+- 추천 직후 부족 재료 장보기 단계는 intent를 recipeShopping으로 두고 item과 recipeIndex를 생략하면 앱이 방금 추천한 대표 요리를 자동 연결합니다.
+- 단일 요청으로 충분하면 plan을 빈 배열로 반환하세요.
+보유 재고: ${jsonEncode({'rows': inventoryRows, 'partial': inventoryRows.length < store.activeBatches.length})}
+현재 날짜: ${DateTime.now().toIso8601String()}
+대화 맥락: ${jsonEncode(_interpretationHistory(recipe, recipeStep))}
+사용자 입력: ${jsonEncode(trimmed)}''',
+      );
+      if (_disposed || initialContext != requestContext) {
+        throw StateError('재고 또는 조리 상태가 변경되어 이전 요청을 중단했어요.');
+      }
+      final rawPlan = data['plan'];
+      if (rawPlan is! List) return null;
+      final steps = <AssistantPlanStep>[];
+      for (final entry in rawPlan.take(4)) {
+        if (entry is! Map) {
+          throw const FormatException('AI 실행 계획 단계 형식이 올바르지 않아요.');
+        }
+        final stepMap = Map<String, dynamic>.from(entry);
+        const allowedStepKeys = {'title', 'reason', 'command'};
+        if (stepMap.keys.any((k) => !allowedStepKeys.contains(k))) {
+          throw const FormatException('허용되지 않은 계획 필드입니다.');
+        }
+        if (stepMap['command'] is! Map) {
+          throw const FormatException('AI 실행 계획 명령이 올바르지 않아요.');
+        }
+        var command = AssistantCommand.fromJson(
+          Map<String, dynamic>.from(stepMap['command'] as Map),
+        );
+        if (!_allowedPlanIntents.contains(command.intent)) {
+          continue;
+        }
+        if (command.intent == AssistantIntent.shopping &&
+            _missingIngredients.hasMatch(command.item)) {
+          command = const AssistantCommand(
+            intent: AssistantIntent.recipeShopping,
+          );
+        }
+        if (command.intent == AssistantIntent.create &&
+            command.storage == null) {
+          final location =
+              _mentionedStorage(trimmed) ?? await preferredStorage();
+          if (_disposed || initialContext != requestContext) {
+            throw StateError('재고 또는 조리 상태가 변경되어 이전 요청을 중단했어요.');
+          }
+          command = AssistantCommand.fromJson({
+            ...command.toJson(),
+            'storage': location.name,
+          });
+        }
+        final rawTitle = stepMap['title'];
+        final title = rawTitle is String && rawTitle.trim().isNotEmpty
+            ? rawTitle.trim()
+            : _stepLabel(command);
+        final rawReason = stepMap['reason'];
+        final reason = rawReason is String ? rawReason.trim() : '';
+        steps.add(
+          AssistantPlanStep(title: title, command: command, reason: reason),
+        );
+      }
+      if (steps.length < 2) return null;
+      final rawSummary = data['summary'];
+      final summary = rawSummary is String && rawSummary.trim().isNotEmpty
+          ? rawSummary.trim()
+          : '${steps.length}단계 주방 작업을 순서대로 실행할게요.';
+      return AssistantActionPlan(
+        summary: summary,
+        steps: List<AssistantPlanStep>.unmodifiable(steps),
+        originalText: trimmed,
+        isDemo: initialDemo,
+        memoryRevision: initialRevision,
+      );
+    }
+
+    final clauses = _splitMultiStepClauses(trimmed);
+    final steps = <AssistantPlanStep>[];
+    for (final clause in clauses) {
+      if (steps.length >= 4) break;
+      final normalized = _normalizeLocalClause(clause);
+      if (normalized.isEmpty) continue;
+      var command = parseLocal(normalized, memory: memory);
+      if (command.intent == AssistantIntent.clarify ||
+          !_allowedPlanIntents.contains(command.intent)) {
+        continue;
+      }
+      if (command.intent == AssistantIntent.create && command.storage == null) {
+        final location = _mentionedStorage(clause) ?? await preferredStorage();
+        if (_disposed || initialContext != requestContext) {
+          throw StateError('재고 또는 조리 상태가 변경되어 이전 요청을 중단했어요.');
+        }
+        command = AssistantCommand.fromJson({
+          ...command.toJson(),
+          'storage': location.name,
+        });
+      }
+      steps.add(
+        AssistantPlanStep(
+          title: _stepLabel(command),
+          command: command,
+          reason: clause.trim(),
+        ),
+      );
+    }
+    if (steps.length < 2) return null;
+    return AssistantActionPlan(
+      summary: '${steps.length}단계 주방 작업을 순서대로 실행할게요.',
+      steps: List<AssistantPlanStep>.unmodifiable(steps),
+      originalText: trimmed,
+      isDemo: initialDemo,
+      memoryRevision: initialRevision,
+    );
+  }
   void selectBatch(String id) {
     final b = store.batches.where((b) => b.id == id).firstOrNull;
     if (b != null) {

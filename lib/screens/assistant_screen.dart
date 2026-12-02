@@ -46,6 +46,7 @@ class _AssistantCard {
     this.batches = const [],
     this.recipes = const [],
     this.proposal,
+    this.plan,
     this.original = '',
     this.voice = false,
     this.lightCommand,
@@ -58,6 +59,11 @@ class _AssistantCard {
   final List<InventoryBatch> batches;
   final List<Recipe> recipes;
   final PreparedAssistantAction? proposal;
+  final AssistantActionPlan? plan;
+  late final List<bool> planStepEnabled = List<bool>.filled(
+    plan?.steps.length ?? 0,
+    true,
+  );
   final AssistantCommand? lightCommand;
   final Recipe? shoppingRecipe;
   RecipeShoppingResult? shoppingPreview;
@@ -70,6 +76,7 @@ class _AssistantCard {
   final Recipe? cookingRecipe;
   bool closed = false;
   String? undoId;
+  final List<String> planUndoIds = [];
   int? shoppingUndoRevision;
 }
 
@@ -94,6 +101,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
   late final Future<void> _privacyReady;
   SharedPreferences? _preferences;
   bool _savingAiMode = false;
+  AiConnectionStatus? _aiStatus;
   String? error;
   String? failedInput;
   bool failedVoice = false;
@@ -124,6 +132,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
     input.addListener(saveDraft);
     restoreConversation();
     _privacyReady = _loadAiMode();
+    _aiStatus = service.ai.initialStatus;
+    if (service.ai.isLoopbackProxy) {
+      _loadAiStatus();
+    }
     memoryRevision = service.memory.revision;
     widget.store.addListener(syncConversation);
     if (widget.selectedBatchId != null) {
@@ -161,15 +173,28 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
   }
 
+  Future<void> _loadAiStatus() async {
+    try {
+      final status = await service.ai.checkConnectionStatus();
+      if (mounted) setState(() => _aiStatus = status);
+    } catch (_) {
+      // Non-blocking status check.
+    }
+  }
+
   void addCard(
     _AssistantCard card, {
     String? conversationText,
     bool remember = true,
   }) {
     if (!mounted) return;
-    if (card.proposal != null || card.lightCommand != null) {
+    if (card.proposal != null ||
+        card.lightCommand != null ||
+        card.plan != null) {
       for (final previous in cards.where(
-        (c) => (c.proposal != null || c.lightCommand != null) && !c.closed,
+        (c) =>
+            (c.proposal != null || c.lightCommand != null || c.plan != null) &&
+            !c.closed,
       )) {
         previous.closed = true;
         previous.text = '${previous.text}\n이어진 요청으로 확인 내용을 갱신했어요.';
@@ -365,6 +390,31 @@ class _AssistantScreenState extends State<AssistantScreen> {
       }
       final local = AssistantService.parseLocal(text, memory: service.memory);
       final simpleCooking = local.intent.name.startsWith('cooking');
+      if (!simpleCooking && AssistantService.looksLikeMultiStep(text)) {
+        setState(() => progress = '복합 요청을 단계별 실행 계획으로 정리하고 있어요…');
+        final plan = await service.planMultiStep(
+          text,
+          useAi: useAi,
+          recipe: hasActiveCookingSession ? null : selectedRecipe,
+          recipeStep: selectedRecipeStep,
+        );
+        checkRequestContext();
+        if (plan != null && plan.steps.length >= 2) {
+          service.memory.remember('user', text);
+          addCard(
+            _AssistantCard(
+              plan.summary,
+              plan: plan,
+              original: text,
+              voice: voice,
+            ),
+            conversationText:
+                '실행 계획(${plan.steps.length}단계): ${plan.summary}',
+          );
+          if (mounted) setState(() => failedInput = null);
+          return;
+        }
+      }
       final command = simpleCooking
           ? local
           : await service.interpret(
@@ -633,6 +683,257 @@ class _AssistantScreenState extends State<AssistantScreen> {
       card.text = e.toString();
       if (mounted) setState(() {});
     }
+  }
+
+  Future<void> executePlan(_AssistantCard card) async {
+    syncConversation();
+    final plan = card.plan;
+    if (plan == null || card.closed || !cards.contains(card)) return;
+    if (plan.isDemo != widget.store.isDemo ||
+        plan.memoryRevision != service.memory.revision) {
+      setState(() {
+        card.closed = true;
+        card.text = '대화 또는 보관함 상태가 변경되어 이전 실행 계획을 중단했어요. 다시 요청해주세요.';
+      });
+      return;
+    }
+    final selectedSteps = <AssistantPlanStep>[
+      for (var i = 0; i < plan.steps.length; i++)
+        if (i < card.planStepEnabled.length && card.planStepEnabled[i])
+          plan.steps[i],
+    ];
+    if (selectedSteps.isEmpty) return;
+
+    card.closed = true;
+    setState(() {
+      progress = '선택한 ${selectedSteps.length}개 단계를 순서대로 실행하고 있어요…';
+    });
+
+    final results = <String>[];
+    final undoIds = <String>[];
+    List<Recipe> recommendedRecipes = const [];
+    Recipe? shoppingRecipe;
+    RecipeShoppingResult? shoppingResult;
+    int? shoppingUndoRev;
+    PreparedAssistantAction? pausedProposal;
+    var paused = false;
+
+    bool planActive() =>
+        mounted &&
+        plan.isDemo == widget.store.isDemo &&
+        plan.memoryRevision == service.memory.revision;
+
+    for (var i = 0; i < selectedSteps.length; i++) {
+      if (!planActive()) return;
+      final step = selectedSteps[i];
+      final cmd = step.command;
+      setState(() {
+        progress = '${i + 1}/${selectedSteps.length}단계 실행 중: ${step.title}';
+      });
+      try {
+        switch (cmd.intent) {
+          case AssistantIntent.consume:
+          case AssistantIntent.discard:
+          case AssistantIntent.update:
+          case AssistantIntent.move:
+          case AssistantIntent.create:
+            final prepared = service.prepare(cmd, plan.originalText);
+            if (!prepared.canExecute) {
+              results.add(
+                '${i + 1}. ${step.title} — 확인 필요: ${prepared.clarification ?? '추가 정보가 필요해요.'}',
+              );
+              pausedProposal = prepared;
+              paused = true;
+              break;
+            }
+            final msg = await service.execute(prepared, approved: true);
+            if (!planActive()) return;
+            final historyId = widget.store.history.firstOrNull?.id;
+            if (historyId != null) undoIds.add(historyId);
+            results.add('${i + 1}. $msg');
+          case AssistantIntent.recommend:
+            final prefs = await SharedPreferences.getInstance();
+            final defaults = await CookingPreferences.load(
+              isDemo: widget.store.isDemo,
+            );
+            if (!planActive()) return;
+            final allergies = prefs.getStringList('allergies') ?? [];
+            AssistantCommand conditions;
+            try {
+              conditions = service.recommendationConditions(
+                cmd,
+                defaultPreferences: defaults.preferences,
+                defaultEquipment: defaults.equipment,
+              );
+            } on StateError {
+              conditions = AssistantCommand(
+                intent: AssistantIntent.recommend,
+                servings: cmd.servings,
+                maxMinutes: cmd.maxMinutes,
+                preferences: cmd.preferences.isNotEmpty
+                    ? cmd.preferences
+                    : defaults.preferences,
+                equipment: cmd.equipment.isNotEmpty
+                    ? cmd.equipment
+                    : defaults.equipment,
+                excludedIngredients: cmd.excludedIngredients,
+              );
+            }
+            final recipes = service.ai.isConfigured
+                ? await service.ai.recommend(
+                    widget.store.activeBatches,
+                    allergies: allergies,
+                    servings: conditions.servings,
+                    maxMinutes: conditions.maxMinutes,
+                    preferences: conditions.preferences,
+                    equipment: conditions.equipment,
+                    excludedIngredients: conditions.excludedIngredients,
+                    selectedBatchIds: conditions.batchIds.isEmpty
+                        ? null
+                        : conditions.batchIds.toSet(),
+                  )
+                : AiService.demoRecipes
+                      .where((r) => !AiService.hasDeclaredAllergen(r, allergies))
+                      .toList();
+            if (!planActive()) return;
+            service.memory.recommendation = conditions;
+            AssistantService.lastRecipes = recipes;
+            recommendedRecipes = recipes;
+            if (recipes.isNotEmpty) {
+              selectedRecipe = recipes.first;
+              service.selectRecipe(recipes.first);
+              results.add(
+                '${i + 1}. 요리 추천 완료: ${recipes.map((r) => r.title).join(', ')}',
+              );
+            } else {
+              results.add('${i + 1}. 조건에 맞는 추천 요리가 없어요.');
+            }
+          case AssistantIntent.recipeShopping:
+            final recommendations = service.memory.recipes;
+            final currentSelected =
+                service.memory.selectedRecipe ?? selectedRecipe;
+            final choices = <String, Recipe>{
+              for (final r in recommendations) r.id: r,
+              ?currentSelected?.id: ?currentSelected,
+            }.values.toList();
+            final target = cmd.recipeIndex != null
+                ? recipeAt(recommendations, cmd.recipeIndex!)
+                : cmd.item.isNotEmpty
+                ? choices.where((r) => r.title == cmd.item).singleOrNull
+                : currentSelected ?? recommendations.firstOrNull;
+            if (target == null) {
+              results.add('${i + 1}. 장보기에 담을 요리를 찾지 못해 건너뛰었어요.');
+            } else {
+              await shopping.reload();
+              if (!planActive()) return;
+              final previousUndo = shopping.undoRevision;
+              final result = await shopping.addRecipeToPlan(
+                target,
+                onlyIfMissing: true,
+              );
+              if (!planActive()) return;
+              shoppingRecipe = target;
+              shoppingResult = result;
+              if (previousUndo != shopping.undoRevision) {
+                shoppingUndoRev = shopping.undoRevision;
+              }
+              results.add(
+                '${i + 1}. ${recipeShoppingText(target, result).replaceAll('\n', ' · ')}',
+              );
+            }
+          case AssistantIntent.shopping:
+            if (cmd.item.trim().isEmpty) {
+              results.add('${i + 1}. 장볼 재료 이름이 비어 있어 건너뛰었어요.');
+            } else {
+              final previousUndo = shopping.undoRevision;
+              await shopping.addManual(
+                cmd.item,
+                quantity: cmd.quantity,
+                unit: cmd.unit ?? '',
+              );
+              if (!planActive()) return;
+              if (previousUndo != shopping.undoRevision) {
+                shoppingUndoRev = shopping.undoRevision;
+              }
+              results.add(
+                '${i + 1}. ${cmd.item}${cmd.quantity == null ? '' : ' ${formatQuantity(cmd.quantity!)}${cmd.unit ?? ''}'} 장보기 추가 완료',
+              );
+            }
+          case AssistantIntent.search:
+            final found = service.search(cmd);
+            results.add(
+              '${i + 1}. 재고 조회: ${found.isEmpty ? '일치하는 재료 없음' : found.map((b) => '${b.name} ${b.quantityLabel}').join(', ')}',
+            );
+          case AssistantIntent.expiring:
+            final soon = service.expiring(cmd.days);
+            results.add(
+              '${i + 1}. 소비기한 임박(${cmd.days}일 이내): ${soon.isEmpty ? '없음' : soon.map((b) => '${b.name}(${b.expiryLabel()})').join(', ')}',
+            );
+          case AssistantIntent.coach:
+            final question = cmd.question.isEmpty ? step.title : cmd.question;
+            if (service.ai.isConfigured) {
+              final prefs = await SharedPreferences.getInstance();
+              final defaults = await CookingPreferences.load(
+                isDemo: widget.store.isDemo,
+              );
+              if (!planActive()) return;
+              final answer = await service.converse(
+                question,
+                recipe: selectedRecipe,
+                step: selectedRecipeStep,
+                allergies: prefs.getStringList('allergies') ?? [],
+                preferences: defaults.preferences,
+                equipment: defaults.equipment,
+              );
+              if (!planActive()) return;
+              results.add('${i + 1}. $answer');
+            } else {
+              results.add('${i + 1}. 요리 질문은 AI 연결 후 답변할 수 있어요.');
+            }
+          default:
+            results.add('${i + 1}. ${step.title} (건너뜀)');
+        }
+      } catch (e) {
+        final message = e
+            .toString()
+            .replaceFirst('Bad state: ', '')
+            .replaceFirst('FormatException: ', '');
+        results.add('${i + 1}. ${step.title} — 실행 중단: $message');
+        paused = true;
+      }
+      if (paused) break;
+    }
+
+    if (!planActive()) return;
+    final header = paused
+        ? '일부 단계를 실행한 뒤 확인이 필요해 나머지 단계를 멈췄어요.'
+        : '선택한 ${selectedSteps.length}개 단계를 순서대로 완료했어요.';
+    final summaryCard = _AssistantCard(
+      '$header\n${results.join('\n')}',
+      recipes: recommendedRecipes,
+      shoppingRecipe: shoppingRecipe,
+      shoppingPreview: shoppingResult,
+      original: plan.originalText,
+      voice: card.voice,
+    );
+    if (undoIds.length == 1) {
+      summaryCard.undoId = undoIds.first;
+    } else if (undoIds.length > 1) {
+      summaryCard.planUndoIds.addAll(undoIds);
+    }
+    summaryCard.shoppingUndoRevision = shoppingUndoRev;
+    addCard(summaryCard);
+    if (pausedProposal != null) {
+      addCard(
+        _AssistantCard(
+          pausedProposal.clarification ?? '변경 내용을 확인해주세요.',
+          proposal: pausedProposal,
+          original: plan.originalText,
+          voice: card.voice,
+        ),
+      );
+    }
+    if (card.voice && readAloud) await read(summaryCard.text);
   }
 
   Recipe? recipeAt(List<Recipe> choices, int number) =>
@@ -1071,11 +1372,19 @@ class _AssistantScreenState extends State<AssistantScreen> {
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    useAi
-                        ? 'AI 연결됨 · 앞선 대화와 주방 상태를 함께 참고해요'
-                        : '정해진 명령으로 대화 중 · 대화 설정에서 AI 연결을 확인해요',
-                    style: Theme.of(context).textTheme.bodySmall,
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        useAi
+                            ? 'AI 연결됨 · 앞선 대화와 주방 상태를 함께 참고해요'
+                            : '정해진 명령으로 대화 중 · 대화 설정에서 AI 연결을 확인해요',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      _aiStatusPill(),
+                    ],
                   ),
                 ),
                 contextSummary(),
@@ -1243,6 +1552,86 @@ class _AssistantScreenState extends State<AssistantScreen> {
       ),
     ),
   );
+  Widget _aiStatusPill() {
+    final status = _aiStatus ?? service.ai.initialStatus;
+    final live = status.configured && status.reachable;
+    final fg = live
+        ? const Color(0xFF215A32)
+        : status.configured
+        ? const Color(0xFF8C5319)
+        : Theme.of(context).colorScheme.onSurfaceVariant;
+    final bg = live
+        ? const Color(0xFFE4F1E0)
+        : status.configured
+        ? const Color(0xFFF6ECDD)
+        : Theme.of(context).colorScheme.surfaceContainerLow;
+    final icon = live
+        ? Icons.cloud_done_outlined
+        : status.configured
+        ? Icons.cloud_sync_outlined
+        : Icons.cloud_off_outlined;
+    return Container(
+      key: const Key('assistant-ai-status-pill'),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: fg.withValues(alpha: 0.22)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: fg),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              status.badgeLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: fg,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _planIntentLabel(AssistantIntent intent) => switch (intent) {
+    AssistantIntent.consume => '재고 차감',
+    AssistantIntent.discard => '폐기',
+    AssistantIntent.update => '수량 수정',
+    AssistantIntent.move => '보관 이동',
+    AssistantIntent.create => '재고 추가',
+    AssistantIntent.recommend => '요리 추천',
+    AssistantIntent.recipeShopping => '부족 재료 장보기',
+    AssistantIntent.shopping => '장보기 추가',
+    AssistantIntent.search => '재고 조회',
+    AssistantIntent.expiring => '임박 확인',
+    AssistantIntent.coach => '요리 질문',
+    _ => '확인',
+  };
+
+  Widget _planActionBadge(AssistantIntent intent) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        _planIntentLabel(intent),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: scheme.onSecondaryContainer,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
   Widget cardWidget(_AssistantCard card) => Card(
     child: Padding(
       padding: const EdgeInsets.all(16),
@@ -1254,8 +1643,88 @@ class _AssistantScreenState extends State<AssistantScreen> {
               '${card.voice ? '인식 문장' : '입력'}: ${card.original}',
               style: Theme.of(context).textTheme.labelMedium,
             ),
+          if (card.plan != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(
+                  Icons.auto_awesome,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'AI 실행 계획 (${card.plan!.steps.length}단계)',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 8),
           Text(card.text),
+          if (card.plan != null && !card.closed) ...[
+            const SizedBox(height: 8),
+            for (var i = 0; i < card.plan!.steps.length; i++)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                visualDensity: const VisualDensity(horizontal: -2, vertical: -4),
+                controlAffinity: ListTileControlAffinity.leading,
+                dense: true,
+                value: card.planStepEnabled[i],
+                onChanged: busy
+                    ? null
+                    : (value) => setState(
+                        () => card.planStepEnabled[i] = value ?? false,
+                      ),
+                title: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('${i + 1}. ${card.plan!.steps[i].title}'),
+                    _planActionBadge(card.plan!.steps[i].command.intent),
+                  ],
+                ),
+                subtitle: card.plan!.steps[i].reason.isEmpty
+                    ? null
+                    : Text(
+                        card.plan!.steps[i].reason,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+              ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  onPressed:
+                      busy || !card.planStepEnabled.any((enabled) => enabled)
+                      ? null
+                      : () => safely(() => executePlan(card)),
+                  child: const Text('선택 단계 순서대로 실행'),
+                ),
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          setState(() {
+                            card.closed = true;
+                            service.memory.pending = null;
+                            card.text = '실행 계획을 취소했어요. 재고와 장보기는 바뀌지 않았습니다.';
+                            rememberReply(card.text);
+                          });
+                        },
+                  child: const Text('취소'),
+                ),
+              ],
+            ),
+          ],
           ...card.batches.map(
             (b) => ListTile(
               contentPadding: EdgeInsets.zero,
@@ -1346,6 +1815,20 @@ class _AssistantScreenState extends State<AssistantScreen> {
                       await widget.store.undo(card.undoId!);
                       card.undoId = null;
                       card.text += '\n변경을 되돌렸어요.';
+                      rememberReply(card.text);
+                    }),
+              child: const Text('실행 취소'),
+            ),
+          if (card.planUndoIds.isNotEmpty)
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () => safely(() async {
+                      for (final id in card.planUndoIds.reversed.toList()) {
+                        await widget.store.undo(id);
+                      }
+                      card.planUndoIds.clear();
+                      card.text += '\n재고 변경을 모두 되돌렸어요.';
                       rememberReply(card.text);
                     }),
               child: const Text('실행 취소'),

@@ -5,12 +5,16 @@ import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 
 const service = 'my-fridge-local-ai-proxy';
+const TEXT_MAX_BYTES = 131072;
+const VISION_MAX_BYTES = 4 * 1024 * 1024;
+const IMAGE_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 export function createAiProxy(forward, {
   maxRequests = 200,
   requestsPerMinute = 20,
   now = Date.now,
   authToken,
+  model = null,
 } = {}) {
   if (!Number.isSafeInteger(maxRequests) || maxRequests < 1 ||
       !Number.isSafeInteger(requestsPerMinute) || requestsPerMinute < 1 ||
@@ -38,6 +42,8 @@ export function createAiProxy(forward, {
       service,
       ready: true, // Compatibility: means process readiness, not valid credentials/quota.
       readiness: 'process_only',
+      model,
+      capabilities: { vision: true, jsonObject: true },
       clientAuthentication: expectedToken === null ? 'disabled' : 'local_token',
       upstream: { status: upstreamStatus, lastAttemptAt, lastSuccessAt },
       limits: { maxRequests, requestsPerMinute, attempted, remaining: maxRequests - attempted },
@@ -59,13 +65,23 @@ export function createAiProxy(forward, {
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 131072) return reply(413, { error: 'Request too large.' });
+        if (size > VISION_MAX_BYTES) return reply(413, { error: 'Request too large.' });
         chunks.push(chunk);
       }
       let body;
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { return reply(400, { error: 'Invalid JSON.' }); }
       if (typeof body?.text !== 'string' || !body.text.trim()) return reply(400, { error: 'Text required.' });
+      const hasImage = body.imageDataUrl !== undefined && body.imageDataUrl !== null;
+      if (!hasImage && size > TEXT_MAX_BYTES) return reply(413, { error: 'Request too large.' });
+      let imageDataUrl = null;
+      if (hasImage) {
+        if (typeof body.imageDataUrl !== 'string' || !IMAGE_DATA_URL_RE.test(body.imageDataUrl)) {
+          return reply(400, { error: 'Valid JPEG, PNG, or WebP base64 image data URL required.' });
+        }
+        imageDataUrl = body.imageDataUrl;
+      }
+      const jsonObject = body.jsonObject === true;
       const at = now();
       recentAttempts = recentAttempts.filter((time) => time > at - 60000);
       if (attempted >= maxRequests) return reply(429, { error: 'This local session request budget is exhausted.' });
@@ -76,7 +92,7 @@ export function createAiProxy(forward, {
       recentAttempts.push(at);
       lastAttemptAt = new Date(at).toISOString();
       upstreamAttempted = true;
-      const result = await forward(body.text);
+      const result = await forward(body.text, { imageDataUrl, jsonObject });
       if (typeof result.answer !== 'string') {
         upstreamStatus = 'failed';
         return reply(result.status ?? 502, { error: 'AI request failed. Please retry.' });
@@ -106,12 +122,28 @@ async function main() {
   if (typeof clientConfig.AI_PROXY_TOKEN !== 'string' || !/^[a-f0-9]{64}$/.test(clientConfig.AI_PROXY_TOKEN)) {
     throw new Error('Prepare the local development client token before starting the proxy.');
   }
-  const server = createAiProxy(async (text) => {
+  const server = createAiProxy(async (text, options = {}) => {
+    const input = options.imageDataUrl
+      ? [{
+          role: 'user',
+          content: [
+            { type: 'input_text', text },
+            { type: 'input_image', image_url: options.imageDataUrl },
+          ],
+        }]
+      : text;
+    const payload = {
+      model: config.AI_MODEL,
+      input,
+      store: false,
+      max_output_tokens: 4000,
+      ...(options.jsonObject ? { text: { format: { type: 'json_object' } } } : {}),
+    };
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.AI_API_KEY}` },
-      body: JSON.stringify({ model: config.AI_MODEL, input: text, store: false, max_output_tokens: 4000 }),
-      signal: AbortSignal.timeout(35000),
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(options.imageDataUrl ? 50000 : 35000),
     });
     if (!response.ok) return { status: [401, 403, 429].includes(response.status) ? response.status : 502 };
     const result = await response.json();
@@ -119,7 +151,7 @@ async function main() {
     const answer = (result.output ?? []).flatMap((item) => item.type === 'message' ? (item.content ?? []) : [])
       .filter((item) => item.type === 'output_text').map((item) => item.text).join('');
     return answer ? { answer } : { status: 502 };
-  }, { authToken: clientConfig.AI_PROXY_TOKEN });
+  }, { authToken: clientConfig.AI_PROXY_TOKEN, model: config.AI_MODEL });
   server.on('error', () => { process.stderr.write('Local AI proxy could not start.\n'); process.exitCode = 1; });
   server.listen(8787, '127.0.0.1', () => process.stdout.write('Local AI proxy ready on loopback port 8787.\n'));
 }

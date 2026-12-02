@@ -206,20 +206,42 @@ Future<void> recoverPendingIntake(
   }
 }
 
+String _inferVisionMimeType(XFile image) {
+  final explicit = image.mimeType?.trim().toLowerCase();
+  if (explicit != null && AiService.allowedVisionMimes.contains(explicit)) {
+    return explicit;
+  }
+  final lower = (image.name.isNotEmpty ? image.name : image.path).toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+
 class IntakeScreen extends StatefulWidget {
-  const IntakeScreen({super.key, required this.store});
+  const IntakeScreen({
+    super.key,
+    required this.store,
+    this.aiService,
+    this.pickVisionImage,
+  });
   final InventoryStore store;
+  final AiService? aiService;
+  final Future<XFile?> Function(ImageSource)? pickVisionImage;
   @override
   State<IntakeScreen> createState() => _IntakeScreenState();
 }
 
 class _IntakeScreenState extends State<IntakeScreen> {
+  AiService? _ownedAi;
+  AiService get ai => widget.aiService ?? (_ownedAi ??= AiService());
   bool busy = false;
+  bool visionScanning = false;
   String error = '';
   final createdPhotos = <String>{};
 
   @override
   void dispose() {
+    _ownedAi?.dispose();
     unawaited(cleanupIntakePhotos(widget.store, Set.of(createdPhotos)));
     super.dispose();
   }
@@ -284,6 +306,79 @@ class _IntakeScreenState extends State<IntakeScreen> {
     }
   }
 
+  Future<void> scanVision(ImageSource source) async {
+    if (busy) return;
+    if (!ai.isConfigured) {
+      setState(
+        () => error =
+            'AI 사진 스캔은 실시간 AI 연결 설정이 필요해요. 연결 없이도 아래의 직접 입력이나 영수증 사진 선택을 이용할 수 있어요.',
+      );
+      return;
+    }
+    final mode = widget.store.isDemo;
+    setState(() {
+      busy = true;
+      visionScanning = true;
+      error = '';
+    });
+    try {
+      final picker =
+          widget.pickVisionImage ??
+          (s) => ImagePicker().pickImage(
+            source: s,
+            maxWidth: 1280,
+            maxHeight: 1280,
+            imageQuality: 82,
+          );
+      final image = await picker(source);
+      if (!mounted || image == null) return;
+      final bytes = await image.readAsBytes();
+      if (!mounted || mode != widget.store.isDemo) return;
+      final mimeType = _inferVisionMimeType(image);
+      final storage = await preferredStorage();
+      if (!mounted || mode != widget.store.isDemo) return;
+      final candidates = await IntakeAiService(ai).parseImage(
+        bytes,
+        mimeType: mimeType,
+        defaultStorage: storage,
+      );
+      if (!mounted || mode != widget.store.isDemo) return;
+      setState(() {
+        busy = false;
+        visionScanning = false;
+      });
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CandidateScreen(
+            store: widget.store,
+            source: 'vision',
+            rawText: 'AI 사진 스캔 분석 결과 (${candidates.length}개 후보)',
+            candidates: candidates,
+            aiService: ai,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => error = e is FormatException
+              ? e.message
+              : e is StateError
+              ? e.message
+              : 'AI 사진 분석을 완료하지 못했어요. 밝고 선명한 사진으로 다시 시도하거나 직접 입력해주세요.',
+        );
+      }
+    } finally {
+      if (mounted && (busy || visionScanning)) {
+        setState(() {
+          busy = false;
+          visionScanning = false;
+        });
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('재료 채우기')),
@@ -299,7 +394,30 @@ class _IntakeScreenState extends State<IntakeScreen> {
           const Text('저장하기 전 한 번 더 확인할 수 있어요.'),
           const SizedBox(height: 24),
           if (busy) const LinearProgressIndicator(),
+          if (visionScanning)
+            const InfoBox(
+              'AI가 사진 속 식재료를 분석하고 있어요…',
+              icon: Icons.auto_awesome,
+            ),
           if (error.isNotEmpty) InfoBox(error, icon: Icons.error_outline),
+          choice(
+            Icons.auto_awesome,
+            '식재료·냉장고 사진 AI 스캔 (갤러리)',
+            ai.isConfigured
+                ? '사진 속 식재료·포장 라벨을 AI가 인식해 초안을 만들어요'
+                : 'AI 연결 시 사진 속 식재료를 자동 인식해요',
+            () => scanVision(ImageSource.gallery),
+            highlight: true,
+          ),
+          choice(
+            Icons.camera_enhance_outlined,
+            '식재료·냉장고 사진 AI 촬영',
+            ai.isConfigured
+                ? '냉장고나 장본 재료를 바로 찍어 한 번에 등록해요'
+                : 'AI 연결 시 촬영한 사진으로 품목 초안을 만들어요',
+            () => scanVision(ImageSource.camera),
+            highlight: true,
+          ),
           choice(Icons.edit_outlined, '직접 입력', '이름·수량·날짜를 직접 적어요', manual),
           choice(
             Icons.photo_library_outlined,
@@ -335,17 +453,25 @@ class _IntakeScreenState extends State<IntakeScreen> {
     IconData icon,
     String title,
     String subtitle,
-    VoidCallback onTap,
-  ) => Card(
+    VoidCallback onTap, {
+    bool highlight = false,
+  }) => Card(
+    color: highlight ? const Color(0xFFF3F8EC) : null,
     child: ListTile(
       contentPadding: const EdgeInsets.all(14),
       leading: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: const Color(0xFFEAF0DF),
+          color: highlight
+              ? const Color(0xFFDCE8CE)
+              : const Color(0xFFEAF0DF),
           borderRadius: BorderRadius.circular(14),
         ),
-        child: Icon(icon, size: 24),
+        child: Icon(
+          icon,
+          size: 24,
+          color: highlight ? const Color(0xFF2F5233) : null,
+        ),
       ),
       title: Text(title),
       subtitle: Text(subtitle),
@@ -419,7 +545,8 @@ class CandidateScreen extends StatefulWidget {
 }
 
 class _CandidateScreenState extends State<CandidateScreen> {
-  late final ai = widget.aiService ?? AiService();
+  AiService? _ownedAi;
+  AiService get ai => widget.aiService ?? (_ownedAi ??= AiService());
   late final sourceText = TextEditingController(text: widget.rawText);
   bool allowExit = false;
   bool exitPrompt = false;
@@ -456,7 +583,7 @@ class _CandidateScreenState extends State<CandidateScreen> {
   @override
   void dispose() {
     sourceText.dispose();
-    if (widget.source == 'ocr' && widget.aiService == null) ai.dispose();
+    _ownedAi?.dispose();
     unawaited(
       cleanupIntakePhotos(
         widget.store,
@@ -604,6 +731,11 @@ class _CandidateScreenState extends State<CandidateScreen> {
                   const InfoBox(
                     '아직 저장되지 않았어요. 이름·수량·단위를 수정한 뒤 입고할 항목을 선택해주세요. 초기 1개는 확인용 값이며 실제 구매 수량이 아닐 수 있습니다.',
                   ),
+                  if (widget.source == 'vision')
+                    const InfoBox(
+                      'AI Vision이 사진에서 인식한 초안입니다. 수량·보관위치·소비기한을 확인한 뒤 입고할 항목을 선택해주세요.',
+                      icon: Icons.auto_awesome,
+                    ),
                   if (widget.source == 'ocr' && ai.isConfigured) ...[
                     const Text(
                       'AI 정리를 누르면 아래 마스킹 원문이 AI 서비스로 전송됩니다. 개인정보가 남았는지 먼저 확인해주세요.',
@@ -667,7 +799,11 @@ class _CandidateScreenState extends State<CandidateScreen> {
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                               ),
-                              child: Text('원문 근거: $original'),
+                              child: Text(
+                                widget.source == 'vision'
+                                    ? '사진 근거: $original'
+                                    : '원문 근거: $original',
+                              ),
                             ),
                           if (needsReview.contains(e.value.id))
                             const Padding(

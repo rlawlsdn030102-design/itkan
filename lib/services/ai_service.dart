@@ -1,14 +1,62 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
 import '../models/inventory.dart';
 import '../models/recipe.dart';
 
+class AiConnectionStatus {
+  const AiConnectionStatus({
+    required this.configured,
+    required this.reachable,
+    this.model,
+    this.upstreamStatus = 'not_checked',
+    this.supportsVision = false,
+  });
+  final bool configured;
+  final bool reachable;
+  final String? model;
+  final String upstreamStatus;
+  final bool supportsVision;
+
+  String get badgeLabel {
+    if (!configured) return '오프라인 · 로컬 체험 모드';
+    final modelSuffix = (model != null && model!.isNotEmpty) ? ' · $model' : '';
+    if (!reachable) return 'AI 설정됨 (중계 확인 필요)$modelSuffix';
+    if (upstreamStatus == 'ok') return '실시간 AI 연결됨$modelSuffix';
+    return 'AI 중계 준비됨$modelSuffix';
+  }
+}
+
+class StorageRescueTip {
+  const StorageRescueTip({required this.item, required this.tip});
+  final String item;
+  final String tip;
+}
+
+class ExpiringRescueBrief {
+  const ExpiringRescueBrief({
+    required this.summary,
+    required this.suggestedPreference,
+    required this.storageTips,
+  });
+  final String summary;
+  final String suggestedPreference;
+  final List<StorageRescueTip> storageTips;
+}
+
 /// Sends recipe and kitchen requests to the configured AI endpoint.
 /// A proxy returns {"recipes": [...]} or {"answer": "JSON text"}.
 class AiService {
   static int _recipeSequence = 0;
+  static const int maxVisionImageBytes = 3 * 1024 * 1024;
+  static const Set<String> allowedVisionMimes = {
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+  };
+
   AiService({
     http.Client? client,
     String? baseUrl,
@@ -28,10 +76,104 @@ class AiService {
   final String _baseUrl, _apiKey, _model, _format;
   final String _proxyToken;
   bool get isConfigured => _baseUrl.trim().isNotEmpty;
+  String get configuredModel => _model.trim();
+  String get apiFormat => _format;
+  bool get isLoopbackProxy {
+    if (!isConfigured || _format != 'proxy') return false;
+    final host = Uri.tryParse(_baseUrl)?.host;
+    return host == '127.0.0.1' || host == 'localhost';
+  }
+
+  AiConnectionStatus get initialStatus {
+    if (!isConfigured) {
+      return const AiConnectionStatus(configured: false, reachable: false);
+    }
+    if (_format != 'proxy') {
+      return AiConnectionStatus(
+        configured: true,
+        reachable: true,
+        model: configuredModel.isEmpty ? null : configuredModel,
+        upstreamStatus: 'ok',
+        supportsVision: true,
+      );
+    }
+    return AiConnectionStatus(
+      configured: true,
+      reachable: false,
+      model: configuredModel.isEmpty ? null : configuredModel,
+    );
+  }
+
   void dispose() => _client.close();
 
+  Future<AiConnectionStatus> checkConnectionStatus() async {
+    if (!isConfigured) {
+      return const AiConnectionStatus(configured: false, reachable: false);
+    }
+    final uri = Uri.tryParse(_baseUrl);
+    if (uri == null || !['http', 'https'].contains(uri.scheme) || uri.host.isEmpty) {
+      return AiConnectionStatus(
+        configured: true,
+        reachable: false,
+        model: configuredModel.isEmpty ? null : configuredModel,
+      );
+    }
+    if (_format != 'proxy') {
+      return AiConnectionStatus(
+        configured: true,
+        reachable: true,
+        model: configuredModel.isEmpty ? null : configuredModel,
+        upstreamStatus: 'ok',
+        supportsVision: true,
+      );
+    }
+    try {
+      final healthUri = Uri(
+        scheme: uri.scheme,
+        userInfo: uri.userInfo,
+        host: uri.host,
+        port: uri.hasPort ? uri.port : null,
+        path: '/health',
+      );
+      final response = await _client.get(healthUri).timeout(const Duration(seconds: 3));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is Map) {
+          final upstream = decoded['upstream'] is Map
+              ? decoded['upstream'] as Map
+              : const {};
+          final caps = decoded['capabilities'] is Map
+              ? decoded['capabilities'] as Map
+              : const {};
+          final model = decoded['model'] is String && (decoded['model'] as String).trim().isNotEmpty
+              ? (decoded['model'] as String).trim()
+              : (configuredModel.isEmpty ? null : configuredModel);
+          return AiConnectionStatus(
+            configured: true,
+            reachable: decoded['ready'] == true,
+            model: model,
+            upstreamStatus: upstream['status'] is String
+                ? upstream['status'] as String
+                : 'not_checked',
+            supportsVision: caps['vision'] == true,
+          );
+        }
+      }
+    } catch (_) {
+      // Non-blocking status check: offline or proxy not yet started.
+    }
+    return AiConnectionStatus(
+      configured: true,
+      reachable: false,
+      model: configuredModel.isEmpty ? null : configuredModel,
+    );
+  }
+
   /// Returns validated JSON data, never executes a proposed action.
-  Future<Map<String, dynamic>> requestStructured(String prompt) async {
+  Future<Map<String, dynamic>> requestStructured(
+    String prompt, {
+    bool jsonObject = true,
+  }) async {
     if (!isConfigured) throw StateError('제공받은 AI API 연결 설정이 필요합니다.');
     final uri = Uri.tryParse(_baseUrl);
     if (uri == null ||
@@ -51,14 +193,16 @@ class AiService {
         'input': prompt,
         'store': false,
         'max_output_tokens': 4000,
+        if (jsonObject) 'text': {'format': {'type': 'json_object'}},
       },
       'chat' => {
         'model': _model,
         'messages': [
           {'role': 'user', 'content': prompt},
         ],
+        if (jsonObject) 'response_format': {'type': 'json_object'},
       },
-      _ => {'text': prompt},
+      _ => {'text': prompt, if (jsonObject) 'jsonObject': true},
     };
     final encodedBody = utf8.encode(jsonEncode(body));
     if (_format == 'proxy' && encodedBody.length > 128 * 1024) {
@@ -83,6 +227,154 @@ class AiService {
     );
     if (payload is! Map) throw const FormatException('AI 응답을 검증할 수 없습니다.');
     return Map<String, dynamic>.from(payload);
+  }
+
+  /// Sends a multimodal Vision request (prompt + image) and returns validated JSON.
+  Future<Map<String, dynamic>> requestStructuredWithImage(
+    String prompt, {
+    required Uint8List imageBytes,
+    String mimeType = 'image/jpeg',
+  }) async {
+    if (!isConfigured) throw StateError('제공받은 AI API 연결 설정이 필요합니다.');
+    if (imageBytes.isEmpty) {
+      throw const FormatException('분석할 사진 데이터가 비어 있어요.');
+    }
+    if (imageBytes.length > maxVisionImageBytes) {
+      throw const FormatException('사진 용량이 너무 커요. 3MB 이하의 사진으로 다시 시도해주세요.');
+    }
+    if (!allowedVisionMimes.contains(mimeType)) {
+      throw const FormatException('JPG, PNG, WebP 사진만 분석할 수 있어요.');
+    }
+    final uri = Uri.tryParse(_baseUrl);
+    if (uri == null ||
+        !['http', 'https'].contains(uri.scheme) ||
+        uri.host.isEmpty) {
+      throw StateError('AI 요청 주소를 확인해주세요.');
+    }
+    if (!['proxy', 'response', 'chat'].contains(_format)) {
+      throw StateError('지원하지 않는 AI 응답 형식입니다.');
+    }
+    if (_format != 'proxy' && _model.isEmpty) {
+      throw StateError('제공받은 모델 설정이 필요합니다.');
+    }
+    final imageDataUrl = 'data:$mimeType;base64,${base64Encode(imageBytes)}';
+    final body = switch (_format) {
+      'response' => {
+        'model': _model,
+        'input': [
+          {
+            'role': 'user',
+            'content': [
+              {'type': 'input_text', 'text': prompt},
+              {'type': 'input_image', 'image_url': imageDataUrl},
+            ],
+          },
+        ],
+        'store': false,
+        'max_output_tokens': 4000,
+        'text': {'format': {'type': 'json_object'}},
+      },
+      'chat' => {
+        'model': _model,
+        'messages': [
+          {
+            'role': 'user',
+            'content': [
+              {'type': 'text', 'text': prompt},
+              {
+                'type': 'image_url',
+                'image_url': {'url': imageDataUrl},
+              },
+            ],
+          },
+        ],
+        'response_format': {'type': 'json_object'},
+      },
+      _ => {
+        'text': prompt,
+        'imageDataUrl': imageDataUrl,
+        'jsonObject': true,
+      },
+    };
+    final encodedBody = utf8.encode(jsonEncode(body));
+    final response = await _client
+        .post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            if (_apiKey.isNotEmpty) 'Authorization': 'Bearer $_apiKey',
+            if (_format == 'proxy' && _proxyToken.isNotEmpty) 'x-itkan-client': _proxyToken,
+          },
+          body: encodedBody,
+        )
+        .timeout(const Duration(seconds: 60));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError('AI 사진 분석 실패 (${response.statusCode}). 재고는 변경되지 않았습니다.');
+    }
+    final payload = _extractPayload(
+      jsonDecode(utf8.decode(response.bodyBytes)),
+    );
+    if (payload is! Map) throw const FormatException('AI 사진 분석 응답을 검증할 수 없습니다.');
+    return Map<String, dynamic>.from(payload);
+  }
+
+  /// Generates practical storage extension tips and a rescue meal angle for D-0..D-3 items.
+  Future<ExpiringRescueBrief> rescueExpiring(
+    List<InventoryBatch> expiringBatches, {
+    List<String> allergies = const [],
+  }) async {
+    if (expiringBatches.isEmpty) {
+      throw ArgumentError('임박 재료가 없어요.');
+    }
+    final items = expiringBatches
+        .take(10)
+        .map(
+          (b) => {
+            'name': b.name,
+            'quantity': b.quantityLabel,
+            'storage': b.storageType.label,
+            'daysRemaining': b.daysRemaining(),
+            'expiryStatus': b.expiryStatus.name,
+          },
+        )
+        .toList();
+    final payload = await requestStructured('''다음은 소비기한이 3일 이내로 임박한 냉장고 재료입니다.
+재료를 버리지 않고 알뜰하게 쓰기 위한 짧은 구출 브리핑을 JSON으로만 반환하세요.
+형식: {"summary":"한 줄 핵심 요약(50자 이내)","suggestedPreference":"이 재료들을 한 번에 소진할 요리 조건 한 줄","storageTips":[{"item":"재료명","tip":"남았을 때 손질·보관 연장 팁 1문장"}]}
+규칙:
+- item은 입력 목록에 있는 재료명만 사용하세요.
+- 섭취 안전성을 단정하거나 소비기한이 늘어난다고 보장하지 말고, 손질·소분·냉동 등 실용 보관 팁만 안내하세요.
+- 알레르기 제외 성분(${jsonEncode(allergies)})을 사용하는 제안은 피하세요.
+임박 재료 목록: ${jsonEncode(items)}''');
+    final summary = payload['summary'];
+    final suggestedPreference = payload['suggestedPreference'];
+    final rawTips = payload['storageTips'];
+    if (summary is! String ||
+        summary.trim().isEmpty ||
+        suggestedPreference is! String ||
+        suggestedPreference.trim().isEmpty ||
+        rawTips is! List) {
+      throw const FormatException('임박 재료 구출 제안을 읽지 못했어요.');
+    }
+    final allowedNames = expiringBatches.map((b) => ingredientKey(b.name)).toSet();
+    final tips = <StorageRescueTip>[];
+    for (final entry in rawTips) {
+      if (entry is! Map) continue;
+      final item = entry['item'];
+      final tip = entry['tip'];
+      if (item is String &&
+          tip is String &&
+          item.trim().isNotEmpty &&
+          tip.trim().isNotEmpty &&
+          allowedNames.contains(ingredientKey(item))) {
+        tips.add(StorageRescueTip(item: item.trim(), tip: tip.trim()));
+      }
+    }
+    return ExpiringRescueBrief(
+      summary: summary.trim(),
+      suggestedPreference: suggestedPreference.trim(),
+      storageTips: tips,
+    );
   }
 
   List<Map<String, dynamic>> _recommendationInventory(
@@ -262,6 +554,8 @@ ${selectedBatchIds == null ? '전체 보유 재고를 기준으로 추천하세�
     if (data is! Map) throw const FormatException('AI 응답 형식이 올바르지 않아요.');
     if (data['recipes'] is List ||
         data['command'] is Map ||
+        data['plan'] is List ||
+        data['summary'] is String ||
         data['reply'] is String ||
         data['candidates'] is List ||
         data['intake'] is List) {
