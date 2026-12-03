@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../design/app_theme.dart';
 import '../services/inventory_store.dart';
 
 void informUndo(BuildContext context, InventoryStore store, String message) {
@@ -75,18 +76,29 @@ class InfoBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     margin: const EdgeInsets.symmetric(vertical: 8),
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
     decoration: BoxDecoration(
-      color: const Color(0xFFEEF2E8),
-      borderRadius: BorderRadius.circular(16),
+      color: const Color(0xFFF1F4EC),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: const Color(0xFFE1E7DA)),
     ),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 16, color: Color(0xFF52675D)),
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(icon, size: 16, color: FridgeTheme.sage),
+        ),
         const SizedBox(width: 10),
         Expanded(
-          child: Text(text, style: const TextStyle(fontSize: 12, height: 1.6)),
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 12.5,
+              height: 1.55,
+              color: FridgeTheme.ink,
+            ),
+          ),
         ),
       ],
     ),

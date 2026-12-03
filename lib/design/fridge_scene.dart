@@ -336,10 +336,10 @@ class _FridgeDoorState extends State<FridgeDoor>
                   },
                   child: SizedBox.expand(
                     child: Material(
-                      elevation: 10,
-                      shadowColor: const Color(0x33283C34),
+                      elevation: 12,
+                      shadowColor: const Color(0x381A2E25),
                       borderRadius: BorderRadius.circular(28),
-                      color: const Color(0xFF173E36),
+                      color: const Color(0xFF163B2F),
                       child: InkWell(
                         onTap: _open,
                         borderRadius: BorderRadius.circular(28),
@@ -347,17 +347,48 @@ class _FridgeDoorState extends State<FridgeDoor>
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(28),
-                            border: Border.all(color: const Color(0xFF0D2922)),
+                            border: Border.all(
+                              color: const Color(0xFF2B594B),
+                              width: 1.1,
+                            ),
                             gradient: const LinearGradient(
-                              colors: [Color(0xFF356255), Color(0xFF102E28)],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Color(0xFF2E5E4F),
+                                Color(0xFF1C4739),
+                                Color(0xFF102D24),
+                              ],
+                              stops: [0.0, 0.45, 1.0],
                             ),
                           ),
                           child: Stack(
                             children: [
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: ExcludeSemantics(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(28),
+                                        gradient: const LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: [
+                                            Color(0x1FFFFFFF),
+                                            Color(0x00FFFFFF),
+                                            Color(0x0E081A14),
+                                          ],
+                                          stops: [0.0, 0.42, 1.0],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                               Positioned(
                                 left: w * .11,
-                                top: constraints.maxHeight * .1,
-                                width: w * .65,
+                                top: constraints.maxHeight * .09,
+                                width: w * .48,
                                 child: const FittedBox(
                                   fit: BoxFit.scaleDown,
                                   alignment: Alignment.centerLeft,
@@ -365,9 +396,32 @@ class _FridgeDoorState extends State<FridgeDoor>
                                     '잇칸 · MY FRIDGE',
                                     style: TextStyle(
                                       fontSize: 10,
-                                      letterSpacing: 2,
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: 1.8,
+                                      color: Color(0xE6F7F4EC),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                right: w * .18,
+                                top: constraints.maxHeight * .09,
+                                width: w * .22,
+                                child: const ExcludeSemantics(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerRight,
+                                    child: Text(
+                                      '-18°C',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        letterSpacing: 0.4,
+                                        color: Color(0xB8DDEAE1),
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -378,7 +432,38 @@ class _FridgeDoorState extends State<FridgeDoor>
                                 top: constraints.maxHeight * .3,
                                 child: Container(
                                   height: 3,
-                                  color: const Color(0xFF0B241F),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFF0A211A),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Color(0x33FFFFFF),
+                                        offset: Offset(0, 1),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                right: w * .18,
+                                top: constraints.maxHeight * .37,
+                                width: w * .22,
+                                child: const ExcludeSemantics(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerRight,
+                                    child: Text(
+                                      '3°C',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        letterSpacing: 0.4,
+                                        color: Color(0xB8DDEAE1),
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                               Positioned(
@@ -405,21 +490,24 @@ class _FridgeDoorState extends State<FridgeDoor>
                                   padding: EdgeInsets.all(w * .025),
                                   decoration: BoxDecoration(
                                     gradient: const LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
                                       colors: [
-                                        Color(0xFFDDE8E3),
-                                        Color(0xFFAFBEB7),
+                                        Color(0xFFF8F5ED),
+                                        Color(0xFFEAE3D3),
+                                        Color(0xFFD7CEBB),
                                       ],
                                     ),
-                                    borderRadius: BorderRadius.circular(2),
+                                    borderRadius: BorderRadius.circular(5),
                                     border: Border.all(
-                                      color: const Color(0xFF829B90),
-                                      width: .7,
+                                      color: const Color(0xFFB5AC99),
+                                      width: .8,
                                     ),
                                     boxShadow: const [
                                       BoxShadow(
-                                        color: Color(0x330A211B),
+                                        color: Color(0x400A211B),
                                         offset: Offset(0, 2),
-                                        blurRadius: 3,
+                                        blurRadius: 5,
                                       ),
                                     ],
                                   ),
@@ -437,16 +525,17 @@ class _FridgeDoorState extends State<FridgeDoor>
                                             color: Color(0xFF173E36),
                                             fontSize: 17,
                                             letterSpacing: 3,
-                                            fontWeight: FontWeight.w700,
+                                            fontWeight: FontWeight.w800,
                                           ),
                                         ),
-                                        SizedBox(height: 6),
+                                        SizedBox(height: 5),
                                         Text(
                                           'FRESH EVERY DAY',
                                           style: TextStyle(
-                                            color: Color(0xFF38574B),
+                                            color: Color(0xFF4B6257),
                                             fontSize: 7,
                                             letterSpacing: 1.2,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ],
@@ -583,55 +672,90 @@ class _PantryDoorState extends State<PantryDoor>
                 child: child,
               ),
               child: Material(
-                color: const Color(0xFFC8B18B),
-                borderRadius: BorderRadius.circular(14),
+                color: const Color(0xFFDFD2B8),
+                borderRadius: BorderRadius.circular(16),
+                elevation: 4,
+                shadowColor: const Color(0x281A2E25),
                 child: InkWell(
                   onTap: _open,
-                  borderRadius: BorderRadius.circular(14),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: const Color(0xFFA88D65)),
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFDBCAA9), Color(0xFFB99B70)],
+                  borderRadius: BorderRadius.circular(16),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFC2AE8A)),
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFFEBE1CD), Color(0xFFCBB692)],
+                        ),
                       ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                      child: Stack(
                         children: [
-                          const FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              'PANTRY',
-                              style: TextStyle(
-                                fontSize: 13,
-                                letterSpacing: 2,
-                                fontWeight: FontWeight.w700,
+                          const Positioned.fill(
+                            child: IgnorePointer(
+                              child: ExcludeSemantics(
+                                child: CustomPaint(painter: _FlutedOakPainter()),
                               ),
                             ),
                           ),
-                          Expanded(
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: Container(
-                                width: 7,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: FridgeTheme.ink,
-                                  borderRadius: BorderRadius.circular(4),
+                          Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    'PANTRY',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      letterSpacing: 1.8,
+                                      color: Color(0xFF3B2E1E),
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ),
-                          const FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '실온 보관',
-                              style: TextStyle(fontSize: 12),
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Container(
+                                      width: 8,
+                                      height: 36,
+                                      decoration: BoxDecoration(
+                                        gradient: const LinearGradient(
+                                          colors: [
+                                            Color(0xFF5A4834),
+                                            Color(0xFF2B2217),
+                                          ],
+                                        ),
+                                        borderRadius: BorderRadius.circular(4),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Color(0x332B2217),
+                                            offset: Offset(1, 2),
+                                            blurRadius: 3,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    '실온 보관',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: Color(0xFF4D3E2B),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -795,6 +919,27 @@ class _CabinetDepth extends CustomPainter {
       opening != oldDelegate.opening;
 }
 
+class _FlutedOakPainter extends CustomPainter {
+  const _FlutedOakPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shadow = Paint()
+      ..color = const Color(0x166A5233)
+      ..strokeWidth = 1;
+    final light = Paint()
+      ..color = const Color(0x1FFFFFFF)
+      ..strokeWidth = 1;
+    for (var x = 10.0; x < size.width; x += 11.0) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), shadow);
+      canvas.drawLine(Offset(x + 1.2, 0), Offset(x + 1.2, size.height), light);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FlutedOakPainter oldDelegate) => false;
+}
+
 class _Handle extends StatelessWidget {
   const _Handle({required this.height});
   final double height;
@@ -805,15 +950,32 @@ class _Handle extends StatelessWidget {
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(8),
       gradient: const LinearGradient(
-        colors: [Color(0xFF718F89), Color(0xFFEDF5F3), Color(0xFF365C52)],
+        colors: [
+          Color(0xFFF7F3E9),
+          Color(0xFFDFD5C0),
+          Color(0xFF9B8F76),
+        ],
       ),
+      border: Border.all(color: const Color(0x40FFFFFF), width: 0.7),
       boxShadow: const [
         BoxShadow(
-          color: Color(0x33283C34),
+          color: Color(0x4D0A1F18),
           offset: Offset(2, 3),
-          blurRadius: 4,
+          blurRadius: 6,
         ),
       ],
+    ),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        width: 2.2,
+        height: height,
+        margin: const EdgeInsets.only(left: 1.5, top: 3, bottom: 3),
+        decoration: BoxDecoration(
+          color: const Color(0x88FFFFFF),
+          borderRadius: BorderRadius.circular(4),
+        ),
+      ),
     ),
   );
 }

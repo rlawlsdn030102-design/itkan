@@ -3,6 +3,8 @@ import 'package:flutter_tts/flutter_tts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../design/app_theme.dart';
+import '../design/kitchen_motion.dart';
 import '../models/assistant_command.dart';
 import '../models/inventory.dart';
 import '../models/recipe.dart';
@@ -203,17 +205,28 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (remember) rememberReply(conversationText ?? card.text);
     setState(() => cards.add(card));
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (scroll.hasClients) {
-        if (MediaQuery.disableAnimationsOf(context)) {
-          scroll.jumpTo(scroll.position.maxScrollExtent);
-          return;
-        }
-        scroll.animateTo(
-          scroll.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-        );
+      if (!mounted || !scroll.hasClients) return;
+      final maxExtent = scroll.position.maxScrollExtent;
+      final target = card.plan != null && cards.length == 1
+          ? (maxExtent - 220).clamp(0.0, maxExtent)
+          : maxExtent;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        scroll.jumpTo(target);
+        return;
       }
+      scroll
+          .animateTo(
+            target,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+          )
+          .whenComplete(() {
+            if (mounted &&
+                scroll.hasClients &&
+                scroll.position.pixels > scroll.position.maxScrollExtent) {
+              scroll.jumpTo(scroll.position.maxScrollExtent);
+            }
+          });
     });
   }
 
@@ -1215,11 +1228,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      margin: const EdgeInsets.only(top: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: FridgeTheme.line),
       ),
       child: Row(
         children: [
@@ -1336,6 +1350,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: FridgeTheme.cream,
     appBar: AppBar(
       title: const Text('주방 도우미'),
       actions: [
@@ -1366,9 +1381,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
     body: SafeArea(
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+            decoration: const BoxDecoration(
+              color: Color(0xFFF2EFE7),
+              border: Border(bottom: BorderSide(color: FridgeTheme.line)),
+            ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Align(
                   alignment: Alignment.centerLeft,
@@ -1389,37 +1410,42 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 ),
                 contextSummary(),
                 if (error != null)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          failedInput == null
-                              ? error!
-                              : '요청을 완료하지 못했어요. 입력은 보관했어요.',
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                      if (failedInput != null)
-                        IconButton(
-                          tooltip: error!,
-                          icon: const Icon(Icons.info_outline),
-                          onPressed: () => showDialog<void>(
-                            context: context,
-                            builder: (ctx) => AlertDialog(
-                              title: const Text('요청 오류 상세'),
-                              content: Text(error!),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx),
-                                  child: const Text('닫기'),
-                                ),
-                              ],
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            failedInput == null
+                                ? error!
+                                : '요청을 완료하지 못했어요. 입력은 보관했어요.',
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
-                    ],
+                        if (failedInput != null)
+                          IconButton(
+                            tooltip: error!,
+                            icon: const Icon(Icons.info_outline),
+                            onPressed: () => showDialog<void>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('요청 오류 상세'),
+                                content: Text(error!),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(ctx),
+                                    child: const Text('닫기'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 if (busy) ...[
                   const SizedBox(height: 8),
@@ -1436,14 +1462,17 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   ),
                 ],
                 if (failedInput != null && !busy)
-                  TextButton.icon(
-                    onPressed: () {
-                      input.text = failedInput!;
-                      voiceInput = failedVoice;
-                      submit();
-                    },
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('실패한 입력 다시 시도'),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        input.text = failedInput!;
+                        voiceInput = failedVoice;
+                        submit();
+                      },
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('실패한 입력 다시 시도'),
+                    ),
                   ),
               ],
             ),
@@ -1451,28 +1480,117 @@ class _AssistantScreenState extends State<AssistantScreen> {
           Expanded(
             child: ListView(
               controller: scroll,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               children: [
                 if (cards.isEmpty && selectedRecipe == null) ...[
-                  const Text(
-                    '오늘 주방에서 무엇을 도와드릴까요?\n“두부로 간단한 저녁” 다음에 “2인분으로, 맵지 않게”처럼 이어서 말해보세요.',
+                  AtelierHeroCard(
+                    radius: 24,
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: const Color(0x24FFFFFF),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0x36FFFFFF),
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.auto_awesome,
+                                size: 19,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 11),
+                            const Expanded(
+                              child: Text(
+                                '잇칸 AI 주방 에이전트',
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0x2E8CE0AE),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: const Text(
+                                'AGENT',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.7,
+                                  color: Color(0xFFE7F9ED),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          '오늘 주방에서 무엇을 도와드릴까요?\n“두부로 간단한 저녁” 다음에 “2인분으로, 맵지 않게”처럼 이어서 말해보세요.',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.55,
+                            color: Color(0xE8F4F7F4),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8, left: 2),
+                    child: Text(
+                      '바로 눌러 시작해 보세요',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: FridgeTheme.muted,
+                      ),
+                    ),
+                  ),
                   Wrap(
-                    spacing: 6,
+                    spacing: 8,
+                    runSpacing: 8,
                     children:
                         [
-                              '두부 있어?',
-                              '이번 주 먼저 먹을 거',
-                              '우유 1팩 추가',
-                              '대파 냉동실로 이동',
-                              '우유 장보기 추가',
+                              ('두부 있어?', Icons.search_rounded),
+                              (
+                                '이번 주 먼저 먹을 거',
+                                Icons.local_fire_department_outlined,
+                              ),
+                              ('우유 1팩 추가', Icons.add_circle_outline),
+                              ('대파 냉동실로 이동', Icons.ac_unit_rounded),
+                              ('우유 장보기 추가', Icons.shopping_basket_outlined),
                             ]
                             .map(
-                              (s) => ActionChip(
-                                label: Text(s),
+                              (entry) => ActionChip(
+                                avatar: Icon(
+                                  entry.$2,
+                                  size: 16,
+                                  color: FridgeTheme.sage,
+                                ),
+                                backgroundColor: Colors.white,
+                                side: const BorderSide(
+                                  color: Color(0xFFE0DCD0),
+                                ),
+                                label: Text(entry.$1),
                                 onPressed: () {
-                                  compose(s);
+                                  compose(entry.$1);
                                 },
                               ),
                             )
@@ -1484,13 +1602,18 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     !busy &&
                     followups.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.only(top: 4),
                     child: Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
+                      spacing: 6,
+                      runSpacing: 2,
                       children: followups
                           .map(
                             (text) => ActionChip(
+                              visualDensity: const VisualDensity(vertical: -3),
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                              backgroundColor: FridgeTheme.sageSoft,
+                              side: const BorderSide(color: Color(0xFFD0E0D4)),
                               label: Text(text),
                               onPressed: () => compose(text),
                             ),
@@ -1502,48 +1625,92 @@ class _AssistantScreenState extends State<AssistantScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
             child: Column(
               children: [
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: listening ? '듣기 종료' : '마이크로 말하기',
-                      onPressed: busy ? null : listen,
-                      icon: Icon(
-                        listening ? Icons.stop_circle : Icons.mic_none,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: const Color(0xFFE0DCD0)),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x161A2E25),
+                        blurRadius: 12,
+                        offset: Offset(0, 3),
                       ),
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: input,
-                        focusNode: inputFocus,
-                        minLines: 1,
-                        maxLines: 3,
-                        enabled: !busy,
-                        decoration: InputDecoration(
-                          hintText: listening
-                              ? '듣고 있어요…'
-                              : service.memory.pending != null
-                              ? '필요한 정보만 이어서 답해주세요'
-                              : cards.isEmpty
-                              ? '오늘 먹을 것부터 함께 생각해요'
-                              : '앞선 이야기에 이어서 물어보세요',
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: listening ? '듣기 종료' : '마이크로 말하기',
+                        onPressed: busy ? null : listen,
+                        style: IconButton.styleFrom(
+                          backgroundColor: listening
+                              ? FridgeTheme.terracottaSoft
+                              : FridgeTheme.cream,
+                          foregroundColor: listening
+                              ? FridgeTheme.terracotta
+                              : FridgeTheme.ink,
                         ),
-                        onSubmitted: (_) => submit(),
+                        icon: Icon(
+                          listening ? Icons.stop_circle : Icons.mic_none,
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: '명령 보내기',
-                      onPressed: busy ? null : submit,
-                      icon: const Icon(Icons.send),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: TextField(
+                          controller: input,
+                          focusNode: inputFocus,
+                          minLines: 1,
+                          maxLines: 3,
+                          enabled: !busy,
+                          decoration: InputDecoration(
+                            filled: false,
+                            isDense: true,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            disabledBorder: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 6,
+                            ),
+                            hintText: listening
+                                ? '듣고 있어요…'
+                                : service.memory.pending != null
+                                ? '필요한 정보만 이어서 답해주세요'
+                                : cards.isEmpty
+                                ? '오늘 먹을 것부터 함께 생각해요'
+                                : '앞선 이야기에 이어서 물어보세요',
+                          ),
+                          onSubmitted: (_) => submit(),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: '명령 보내기',
+                        onPressed: busy ? null : submit,
+                        style: IconButton.styleFrom(
+                          backgroundColor: FridgeTheme.emeraldDeep,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.send_rounded, size: 20),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 2),
                 Text(
                   '재고 수량은 변경 내용을 확인한 뒤 반영해요.',
-                  style: Theme.of(context).textTheme.labelSmall,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: FridgeTheme.muted,
+                  ),
                 ),
               ],
             ),
@@ -1556,15 +1723,15 @@ class _AssistantScreenState extends State<AssistantScreen> {
     final status = _aiStatus ?? service.ai.initialStatus;
     final live = status.configured && status.reachable;
     final fg = live
-        ? const Color(0xFF215A32)
+        ? FridgeTheme.sage
         : status.configured
-        ? const Color(0xFF8C5319)
-        : Theme.of(context).colorScheme.onSurfaceVariant;
+        ? FridgeTheme.amber
+        : FridgeTheme.muted;
     final bg = live
-        ? const Color(0xFFE4F1E0)
+        ? FridgeTheme.sageSoft
         : status.configured
-        ? const Color(0xFFF6ECDD)
-        : Theme.of(context).colorScheme.surfaceContainerLow;
+        ? FridgeTheme.amberSoft
+        : Colors.white;
     final icon = live
         ? Icons.cloud_done_outlined
         : status.configured
@@ -1572,17 +1739,29 @@ class _AssistantScreenState extends State<AssistantScreen> {
         : Icons.cloud_off_outlined;
     return Container(
       key: const Key('assistant-ai-status-pill'),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: fg.withValues(alpha: 0.22)),
+        border: Border.all(color: fg.withValues(alpha: 0.24)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: fg),
-          const SizedBox(width: 4),
+          if (live)
+            Container(
+              width: 6,
+              height: 6,
+              margin: const EdgeInsets.only(right: 4),
+              decoration: const BoxDecoration(
+                color: Color(0xFF28894B),
+                shape: BoxShape.circle,
+              ),
+            )
+          else ...[
+            Icon(icon, size: 12, color: fg),
+            const SizedBox(width: 4),
+          ],
           Flexible(
             child: Text(
               status.badgeLabel,
@@ -1590,7 +1769,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: fg,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
@@ -1615,18 +1794,32 @@ class _AssistantScreenState extends State<AssistantScreen> {
   };
 
   Widget _planActionBadge(AssistantIntent intent) {
-    final scheme = Theme.of(context).colorScheme;
+    final (bg, fg) = switch (intent) {
+      AssistantIntent.consume || AssistantIntent.discard => (
+        FridgeTheme.terracottaSoft,
+        FridgeTheme.terracotta,
+      ),
+      AssistantIntent.recommend || AssistantIntent.coach => (
+        FridgeTheme.sageSoft,
+        FridgeTheme.sage,
+      ),
+      AssistantIntent.shopping || AssistantIntent.recipeShopping => (
+        FridgeTheme.amberSoft,
+        FridgeTheme.amber,
+      ),
+      _ => (FridgeTheme.ivory, FridgeTheme.ink),
+    };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: scheme.secondaryContainer,
+        color: bg,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
         _planIntentLabel(intent),
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: scheme.onSecondaryContainer,
-          fontWeight: FontWeight.w600,
+          color: fg,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -1634,40 +1827,75 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   Widget cardWidget(_AssistantCard card) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (card.original.isNotEmpty)
-            Text(
-              '${card.voice ? '인식 문장' : '입력'}: ${card.original}',
-              style: Theme.of(context).textTheme.labelMedium,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: FridgeTheme.cream,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: FridgeTheme.line),
+              ),
+              child: Text(
+                '${card.voice ? '인식 문장' : '입력'}: ${card.original}',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: FridgeTheme.muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
           if (card.plan != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Icon(
-                  Icons.auto_awesome,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'AI 실행 계획 (${card.plan!.steps.length}단계)',
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: FridgeTheme.sageSoft,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 3.5,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      color: FridgeTheme.emeraldDeep,
+                      borderRadius: BorderRadius.circular(999),
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 7),
+                  const Icon(
+                    Icons.auto_awesome,
+                    size: 15,
+                    color: FridgeTheme.sage,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'AI 실행 계획 (${card.plan!.steps.length}단계)',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        color: FridgeTheme.sage,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
-          const SizedBox(height: 8),
-          Text(card.text),
+          const SizedBox(height: 4),
+          Text(
+            card.text,
+            style: const TextStyle(
+              fontSize: 13.5,
+              height: 1.4,
+              color: FridgeTheme.ink,
+            ),
+          ),
           if (card.plan != null && !card.closed) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 2),
             for (var i = 0; i < card.plan!.steps.length; i++)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,

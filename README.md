@@ -15,6 +15,12 @@
 | **영수증 OCR + AI 구조화 입고** | Google ML Kit 한국어 OCR + OpenAI Responses API | 영수증 촬영/선택 → 온디바이스 개인정보 마스킹·원문 편집 → AI 품목 구조화 & 원문 근거(`evidence`) 대조 → 확인 후 입고 |
 | **소비 기록 기반 AI 조언 & 쇼핑 연결** | OpenAI Responses API + Android 알림 + 쇼핑몰 딥링크 | 최근 30일 사용·폐기 집계 근거 ID 기반 행동 조언 / 부족 재료 합산 및 쿠팡·네이버쇼핑·컬리 연결 |
 
+## 디자인 시스템 & UI/UX (`Editorial Botanical Atelier`)
+
+- **타이포그래피·테마 (`lib/design/app_theme.dart`)**: `Pretendard` 5종 웨이트(Regular~ExtraBold, SIL OFL) 오프라인 번들, 웜 크림(`#F8F6F0`)·보태니컬 세이지(`#20513C`)·딥 에메랄드(`#133326`)·테라코타(`#B1411F`) 팔레트(WCAG AA 명도 대비 및 대형 글꼴 2.0x 검증).
+- **스튜디오 3D 주방 경험**: 11종 스튜디오 식재료 투명 PNG 컷아웃(`assets/images/ingredients/`), LED 매입 조명과 반투명 유리·오크 선반(`storage_interior.dart`), BESPOKE 매트 에메랄드 냉장고·플루티드 오크 팬트리 도어(`fridge_scene.dart`).
+- **전용 모션·컴포넌트 (`lib/design/kitchen_motion.dart`)**: 햅틱·스케일 터치 피드백(`TactilePress`), 딥 에메랄드 CTA(`EmeraldGradientButton`), 다크 실크 AI 히어로 카드(`AtelierHeroCard`), 고정폭 숫자 신선도 배지(`FreshnessPill`).
+
 ## 실행 방법
 
 개발 환경은 **Flutter 3.47.2, Dart 3.13.2, Android SDK 36, Node.js 24**입니다. Android 7.0(API 24) 이상 기기 또는 에뮬레이터를 연결한 뒤 저장소 루트에서 실행합니다.
@@ -59,7 +65,7 @@ flutter run
 
 - `lib/models/`: 재고(`inventory.dart`), 레시피(`recipe.dart`), 장보기(`shopping.dart`), 대화·실행 계획(`assistant_command.dart`)
 - `lib/services/`: AI 통신·Vision·구출(`ai_service.dart`), 대화·멀티스텝 계획(`assistant_service.dart`), OCR·Vision 입고(`intake_ai_service.dart`), 소비 조언(`insight_ai_service.dart`), SQLite 저장소(`inventory_store.dart`), 장보기(`shopping_store.dart`), 알림(`reminder_service.dart`)
-- `lib/screens/` · `lib/widgets/` · `lib/design/`: 냉장고 문 열림·선반 UI, 입고/후보 확인, AI 요리/조리 코치, 대화형 에이전트, 장보기 화면
+- `lib/screens/` · `lib/widgets/` · `lib/design/` · `assets/`: 냉장고 문 열림·선반 UI, 입고/후보 확인, AI 요리/조리 코치, 대화형 에이전트, 장보기 화면, 모션·히어로 키트(`kitchen_motion.dart`), `Pretendard` 서체(`assets/fonts/`) 및 11종 스튜디오 식재료 PNG(`assets/images/ingredients/`)
 - `tool/` · `tools/`: 로컬 AI 중계(`local_ai_proxy.mjs`), 중계 테스트, macOS/Windows 실행 스크립트
 
 ```sh

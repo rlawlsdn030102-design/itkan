@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../design/app_theme.dart';
 import '../models/inventory.dart';
 import '../design/recipe_ingredient_banner.dart';
 import '../design/food_illustration.dart';
+import '../design/kitchen_motion.dart';
 import '../models/recipe.dart';
 import '../services/inventory_store.dart';
 import '../services/shopping_store.dart';
@@ -510,7 +512,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
           ? SafeArea(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: FilledButton.icon(
+                child: EmeraldGradientButton(
                   onPressed: _busy ? null : () => _start(resume: _canResume),
                   icon: const Icon(Icons.restaurant_rounded),
                   label: Text(_canResume ? '저장된 조리 이어하기' : '요리 시작하기'),
@@ -535,23 +537,86 @@ class _RecipeScreenState extends State<RecipeScreen> {
             if (_mode == 'cooking') ..._cooking(),
             if (_mode == 'usage') ..._usage(),
             if (_mode == 'done') ...[
-              const SizedBox(height: 45),
-              const Icon(Icons.check_circle_outline, size: 80),
-              const SizedBox(height: 24),
-              Text(
-                '한 끼를 기록했어요',
-                style: Theme.of(context).textTheme.headlineSmall,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                '확인한 사용량만 재고에 반영했습니다. 변경 이력에서 확인할 수 있어요.',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 32),
-              FilledButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('냉장고로 돌아가기'),
+              const SizedBox(height: 28),
+              Container(
+                padding: const EdgeInsets.fromLTRB(24, 34, 24, 28),
+                decoration: BoxDecoration(
+                  gradient: const RadialGradient(
+                    center: Alignment(0, -0.35),
+                    radius: 1.0,
+                    colors: [Color(0xFFFFFFFF), Color(0xFFF3F6F1)],
+                  ),
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: const Color(0xFFD5E2D8)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: FridgeTheme.shadow,
+                      blurRadius: 16,
+                      offset: Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 96,
+                      height: 96,
+                      decoration: const BoxDecoration(
+                        color: Color(0x80EAF2EC),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: 74,
+                          height: 74,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                FridgeTheme.emeraldDeep,
+                                FridgeTheme.emeraldMid,
+                              ],
+                            ),
+                            shape: BoxShape.circle,
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x28133326),
+                                blurRadius: 14,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.check_rounded,
+                            size: 40,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    Text(
+                      '한 끼를 기록했어요',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '확인한 사용량만 재고에 반영했습니다. 변경 이력에서 확인할 수 있어요.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: FridgeTheme.muted, height: 1.5),
+                    ),
+                    const SizedBox(height: 26),
+                    SizedBox(
+                      width: double.infinity,
+                      child: EmeraldGradientButton(
+                        onPressed: () => Navigator.pop(context),
+                        label: const Text('냉장고로 돌아가기'),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ],
@@ -561,54 +626,160 @@ class _RecipeScreenState extends State<RecipeScreen> {
   }
 
   List<Widget> _details() => [
-    RecipeIngredientBanner(
-      names: recipe.ingredients.map((i) => i.name).toList(),
+    Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: FridgeTheme.line),
+        boxShadow: const [
+          BoxShadow(
+            color: FridgeTheme.shadow,
+            blurRadius: 10,
+            offset: Offset(0, 4),
+          ),
+        ],
+      ),
+      child: RecipeIngredientBanner(
+        names: recipe.ingredients.map((i) => i.name).toList(),
+      ),
     ),
-    const SizedBox(height: 8),
+    const SizedBox(height: 14),
     Wrap(
       spacing: 8,
+      runSpacing: 6,
       children: [
-        Chip(label: Text(recipe.isDemo ? '샘플 레시피' : 'AI 생성 레시피')),
+        Chip(
+          backgroundColor: recipe.isDemo
+              ? FridgeTheme.ivory
+              : FridgeTheme.sageSoft,
+          label: Text(recipe.isDemo ? '샘플 레시피' : 'AI 생성 레시피'),
+        ),
         Chip(label: Text('${recipe.minutes}분 · ${recipe.servings}인분')),
       ],
     ),
+    const SizedBox(height: 10),
     Text(recipe.reason, style: Theme.of(context).textTheme.bodyLarge),
-    const SizedBox(height: 16),
+    const SizedBox(height: 14),
     if (!recipe.allergensKnown)
-      const Text(
-        '알레르기가 있다면 제품별 원재료를 확인해주세요. 레시피만으로 안전을 보장할 수 없어요.',
-        style: TextStyle(fontSize: 12, height: 1.5, color: Color(0xFFAA482A)),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: FridgeTheme.terracottaSoft,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFEBC6B4)),
+        ),
+        child: const Text(
+          '알레르기가 있다면 제품별 원재료를 확인해주세요. 레시피만으로 안전을 보장할 수 없어요.',
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.5,
+            color: FridgeTheme.terracotta,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ),
-    const SizedBox(height: 24),
+    const SizedBox(height: 20),
     Text('필요한 재료', style: Theme.of(context).textTheme.titleLarge),
-    ...recipe.ingredients.map(
-      (i) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            FoodIllustration(name: i.name, size: 42),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
+    const SizedBox(height: 10),
+    Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: FridgeTheme.line),
+      ),
+      child: Column(
+        children: [
+          for (var idx = 0; idx < recipe.ingredients.length; idx++) ...[
+            if (idx > 0) const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(i.name, style: Theme.of(context).textTheme.titleMedium),
-                  Text(
-                    i.quantity == null
-                        ? '수량 미상'
-                        : '${formatQuantity(i.quantity!)} ${i.unit}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  Container(
+                    width: 48,
+                    height: 48,
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      color: FridgeTheme.cream,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: FoodIllustration(
+                      name: recipe.ingredients[idx].name,
+                      size: 42,
+                    ),
                   ),
-                  Text(
-                    _availability(i),
-                    style: Theme.of(context).textTheme.bodySmall,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                recipe.ingredients[idx].name,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            Text(
+                              recipe.ingredients[idx].quantity == null
+                                  ? '수량 미상'
+                                  : '${formatQuantity(recipe.ingredients[idx].quantity!)} ${recipe.ingredients[idx].unit}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: FridgeTheme.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Builder(
+                          builder: (context) {
+                            final avail = _availability(recipe.ingredients[idx]);
+                            final missing =
+                                avail.contains('없') || avail.contains('지나');
+                            final ok = avail.contains('충족');
+                            return Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: missing
+                                    ? FridgeTheme.terracottaSoft
+                                    : ok
+                                    ? FridgeTheme.sageSoft
+                                    : FridgeTheme.amberSoft,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                avail,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(
+                                      color: missing
+                                          ? FridgeTheme.terracotta
+                                          : ok
+                                          ? FridgeTheme.sage
+                                          : FridgeTheme.amber,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
           ],
-        ),
+        ],
       ),
     ),
     const SizedBox(height: 16),
@@ -617,7 +788,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
       icon: const Icon(Icons.shopping_basket_outlined),
       label: const Text('부족한 재료 장보기에 보내기'),
     ),
-    const Text('AI 레시피와 영상은 서로 다른 참고 정보입니다. 제품 표시와 보관 상태를 직접 확인하세요.'),
+    const SizedBox(height: 10),
+    const Text(
+      'AI 레시피와 영상은 서로 다른 참고 정보입니다. 제품 표시와 보관 상태를 직접 확인하세요.',
+      style: TextStyle(fontSize: 12, color: FridgeTheme.muted),
+    ),
     TextButton.icon(
       onPressed: () async {
         try {
@@ -637,87 +812,185 @@ class _RecipeScreenState extends State<RecipeScreen> {
     ),
     const SizedBox(height: 20),
   ];
-  List<Widget> _cooking() => [
-    Text(
-      '${recipe.servings}인분 · ${recipe.minutes}분',
-      style: Theme.of(context).textTheme.bodyLarge,
-    ),
-    const SizedBox(height: 16),
-    LinearProgressIndicator(value: (_step + 1) / recipe.steps.length),
-    const SizedBox(height: 16),
-    Text(
-      'STEP ${_step + 1} / ${recipe.steps.length}',
-      style: Theme.of(context).textTheme.labelLarge,
-    ),
-    const SizedBox(height: 12),
-    Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFFFF),
-        border: Border.all(color: const Color(0xFFD5DFDC)),
-        borderRadius: BorderRadius.circular(24),
+  List<Widget> _cooking() {
+    final noMotion = MediaQuery.disableAnimationsOf(context);
+    return [
+      Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            decoration: BoxDecoration(
+              color: FridgeTheme.sageSoft,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: const Color(0xFFD0E0D4)),
+            ),
+            child: Text(
+              'STEP ${_step + 1} / ${recipe.steps.length}',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+                color: FridgeTheme.sage,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const Spacer(),
+          Text(
+            '${recipe.servings}인분 · ${recipe.minutes}분',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: FridgeTheme.muted,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ),
-      child: Text(
-        recipe.steps[_step],
-        style: Theme.of(context).textTheme.titleLarge?.copyWith(height: 1.6),
+      const SizedBox(height: 14),
+      Row(
+        children: [
+          for (var i = 0; i < recipe.steps.length; i++) ...[
+            if (i > 0) const SizedBox(width: 5),
+            Expanded(
+              child: AnimatedContainer(
+                duration: noMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: i <= _step ? FridgeTheme.sage : FridgeTheme.ivory,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
-    ),
-    const SizedBox(height: 20),
-    OutlinedButton.icon(
-      onPressed: _busy
-          ? null
-          : () => _assistant('현재 ${_step + 1}단계를 더 자세히 설명해줘'),
-      icon: const Icon(Icons.chat_bubble_outline),
-      label: const Text('이 단계 질문하기'),
-    ),
-    OutlinedButton.icon(
-      onPressed: _busy
-          ? null
-          : _speaking
-          ? _stopReading
-          : _readStep,
-      icon: Icon(
-        _speaking ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
+      const SizedBox(height: 18),
+      Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: FridgeTheme.line),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: const [
+            BoxShadow(
+              color: FridgeTheme.shadow,
+              blurRadius: 14,
+              offset: Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Stack(
+          children: [
+            Positioned(
+              bottom: 10,
+              right: 18,
+              child: ExcludeSemantics(
+                child: Text(
+                  (_step + 1).toString().padLeft(2, '0'),
+                  style: const TextStyle(
+                    fontSize: 42,
+                    fontWeight: FontWeight.w800,
+                    height: 1,
+                    color: Color(0x1020513C),
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 38),
+              child: AnimatedSwitcher(
+                duration: noMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                child: Align(
+                  key: ValueKey(_step),
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    recipe.steps[_step],
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      height: 1.62,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-      label: Text(_speaking ? '읽기 중지' : '현재 단계 읽어주기'),
-    ),
-    if (_paused) const Text('일시정지 중입니다. 계속하기를 누르면 단계를 진행할 수 있어요.'),
-    Row(
-      children: [
-        Expanded(
-          child: OutlinedButton(
-            onPressed: _busy || _paused || _step == 0
-                ? null
-                : () => _move(_step - 1),
-            child: const Text('이전'),
+      const SizedBox(height: 20),
+      OutlinedButton.icon(
+        onPressed: _busy
+            ? null
+            : () => _assistant('현재 ${_step + 1}단계를 더 자세히 설명해줘'),
+        icon: const Icon(Icons.chat_bubble_outline),
+        label: const Text('이 단계 질문하기'),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: _busy
+            ? null
+            : _speaking
+            ? _stopReading
+            : _readStep,
+        icon: Icon(
+          _speaking ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
+        ),
+        label: Text(_speaking ? '읽기 중지' : '현재 단계 읽어주기'),
+      ),
+      const SizedBox(height: 14),
+      if (_paused)
+        const Padding(
+          padding: EdgeInsets.only(bottom: 10),
+          child: Text(
+            '일시정지 중입니다. 계속하기를 누르면 단계를 진행할 수 있어요.',
+            style: TextStyle(color: FridgeTheme.terracotta, fontSize: 12.5),
           ),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: FilledButton(
-            onPressed: _busy || _paused
-                ? null
-                : _step < recipe.steps.length - 1
-                ? () => _move(_step + 1)
-                : _prepareUsage,
-            child: Text(_step < recipe.steps.length - 1 ? '다음 단계' : '사용량 확인'),
+      Row(
+        children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: _busy || _paused || _step == 0
+                  ? null
+                  : () => _move(_step - 1),
+              child: const Text('이전'),
+            ),
           ),
-        ),
-      ],
-    ),
-    TextButton(
-      onPressed: _busy
-          ? null
-          : () => _run(() async {
-              await _save(_paused ? 'cooking' : 'paused');
-              if (mounted) setState(() => _paused = !_paused);
-            }),
-      child: Text(_paused ? '계속하기' : '일시정지'),
-    ),
-    TextButton(onPressed: _busy ? null : _end, child: const Text('차감 없이 종료')),
-    const SizedBox(height: 24),
-    const Text('조리 진행은 기기에 저장합니다. 완료 후 실제 사용량을 확인하기 전에는 재고를 바꾸지 않습니다.'),
-  ];
+          const SizedBox(width: 12),
+          Expanded(
+            child: EmeraldGradientButton(
+              minHeight: 48,
+              onPressed: _busy || _paused
+                  ? null
+                  : _step < recipe.steps.length - 1
+                  ? () => _move(_step + 1)
+                  : _prepareUsage,
+              label: Text(_step < recipe.steps.length - 1 ? '다음 단계' : '사용량 확인'),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      TextButton(
+        onPressed: _busy
+            ? null
+            : () => _run(() async {
+                await _save(_paused ? 'cooking' : 'paused');
+                if (mounted) setState(() => _paused = !_paused);
+              }),
+        child: Text(_paused ? '계속하기' : '일시정지'),
+      ),
+      TextButton(onPressed: _busy ? null : _end, child: const Text('차감 없이 종료')),
+      const SizedBox(height: 24),
+      const Text(
+        '조리 진행은 기기에 저장합니다. 완료 후 실제 사용량을 확인하기 전에는 재고를 바꾸지 않습니다.',
+        style: TextStyle(fontSize: 12, color: FridgeTheme.muted),
+      ),
+    ];
+  }
   List<Widget> _usage() => [
     Text(recipe.title, style: Theme.of(context).textTheme.titleLarge),
     const SizedBox(height: 10),
@@ -794,9 +1067,9 @@ class _RecipeScreenState extends State<RecipeScreen> {
       );
     }),
     const SizedBox(height: 24),
-    FilledButton(
+    EmeraldGradientButton(
       onPressed: _busy ? null : _apply,
-      child: Text(
+      label: Text(
         _amounts.values.every((c) => double.tryParse(c.text) == 0)
             ? '재고 차감 없이 조리 완료'
             : '확인하고 재고에 반영',

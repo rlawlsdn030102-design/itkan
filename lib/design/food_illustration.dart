@@ -3,9 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'ingredient_art_catalog.dart';
+import 'kitchen_motion.dart';
 import '../services/ingredient_photo_service.dart';
 
-/// Displays a saved photo, a representative illustration, or a category icon.
+/// Displays a saved photo, a studio-lit ingredient PNG asset, or a category symbol.
 class FoodIllustration extends StatelessWidget {
   const FoodIllustration({
     super.key,
@@ -22,9 +23,22 @@ class FoodIllustration extends StatelessWidget {
   final String? photoFile;
   final bool shelfPresentation;
 
+  static const _studioAssets = <String, String>{
+    'tofu': 'assets/images/ingredients/tofu.png',
+    'milk': 'assets/images/ingredients/milk.png',
+    'onion': 'assets/images/ingredients/onion.png',
+    'leek': 'assets/images/ingredients/leek.png',
+    'kimchi': 'assets/images/ingredients/kimchi.png',
+    'egg': 'assets/images/ingredients/egg.png',
+    'carrot': 'assets/images/ingredients/carrot.png',
+    'dumpling': 'assets/images/ingredients/dumpling.png',
+    'tomato': 'assets/images/ingredients/tomato.png',
+    'oil': 'assets/images/ingredients/oil.png',
+    'meat': 'assets/images/ingredients/meat.png',
+  };
+
   Widget _present(BuildContext context, Widget child, String? source) {
     if (!shelfPresentation) return child;
-    final labelHeight = MediaQuery.textScalerOf(context).scale(10) * 1.5 + 2;
     return Semantics(
       image: true,
       label: switch (source) {
@@ -36,28 +50,57 @@ class FoodIllustration extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          Padding(
-            padding: EdgeInsets.only(top: labelHeight),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F3ED),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE3E8DE)),
-              ),
-              child: Padding(padding: const EdgeInsets.all(3), child: child),
+          Positioned(
+            left: size * 0.14,
+            right: size * 0.14,
+            bottom: 0,
+            height: (size * 0.12).clamp(4.0, 10.0),
+            child: const IgnorePointer(
+              child: GroundShadow(opacity: 0.20),
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 6, 2, 1),
+            child: child,
           ),
           if (source != null)
             Positioned(
               top: 0,
-              left: 0,
               right: 0,
-              child: Text(
-                source,
-                textAlign: TextAlign.right,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 10, color: Color(0xFF756E65)),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: size - 4),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: source == '사진'
+                        ? const Color(0xEB20513C)
+                        : const Color(0xCCFAF8F3),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: source == '사진'
+                          ? const Color(0xFF20513C)
+                          : const Color(0xB3DED9CC),
+                      width: 0.7,
+                    ),
+                  ),
+                  child: Text(
+                    source,
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 8.5,
+                      height: 1.22,
+                      fontWeight: FontWeight.w600,
+                      color: source == '사진'
+                          ? Colors.white
+                          : const Color(0xFF6B6E65),
+                    ),
+                  ),
+                ),
               ),
             ),
         ],
@@ -72,14 +115,26 @@ class FoodIllustration extends StatelessWidget {
       category: category,
       artKey: artKey,
     );
+    final vectorFallback = FittedBox(
+      alignment: Alignment.bottomCenter,
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: _FoodPainter(art.representativeName ?? ''),
+      ),
+    );
+    final assetPath = art.isRepresentative ? _studioAssets[art.key] : null;
     final drawing = art.isRepresentative
-        ? FittedBox(
-            alignment: Alignment.bottomCenter,
-            child: CustomPaint(
-              size: Size.square(size),
-              painter: _FoodPainter(art.representativeName!),
-            ),
-          )
+        ? (assetPath != null
+              ? Image.asset(
+                  assetPath,
+                  width: size,
+                  height: size,
+                  fit: BoxFit.contain,
+                  alignment: Alignment.bottomCenter,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => vectorFallback,
+                )
+              : vectorFallback)
         : _CategoryArt(
             category: art.category,
             name: name,
@@ -101,11 +156,19 @@ class FoodIllustration extends StatelessWidget {
               fallback: fallback,
               present: (child) => _present(
                 context,
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(
-                    shelfPresentation ? 12 : 8,
+                Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(
+                      shelfPresentation ? 14 : 10,
+                    ),
+                    border: Border.all(color: const Color(0xFFE0DCD0)),
                   ),
-                  child: child,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(
+                      shelfPresentation ? 13 : 9,
+                    ),
+                    child: child,
+                  ),
                 ),
                 '사진',
               ),
@@ -207,28 +270,53 @@ class _CategoryArt extends StatelessWidget {
       '조미료' || '소스' => Icons.takeout_dining_outlined,
       _ => Icons.kitchen_outlined,
     };
-    return Container(
-      padding: EdgeInsets.all(size < 55 ? 2 : 6),
-      decoration: BoxDecoration(
-        color: shelfPresentation ? Colors.transparent : const Color(0xFFE8EEEA),
-        borderRadius: BorderRadius.circular(shelfPresentation ? 18 : 8),
-      ),
-      child: shelfPresentation
-          ? Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Icon(
-                  icon,
-                  size: size * .36,
-                  color: const Color(0xFF526F62),
+    return shelfPresentation
+        ? Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              width: size * 0.72,
+              height: size * 0.72,
+              margin: const EdgeInsets.only(bottom: 3),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const RadialGradient(
+                  center: Alignment(-0.35, -0.35),
+                  radius: 0.95,
+                  colors: [Color(0xFFFAF8F3), Color(0xFFECE8DD)],
+                ),
+                border: Border.all(color: const Color(0xFFE3DFD3)),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x141A2E25),
+                    blurRadius: 6,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Icon(
+                    icon,
+                    size: size * .34,
+                    color: const Color(0xFF3E6352),
+                  ),
                 ),
               ),
-            )
-          : Column(
+            ),
+          )
+        : Container(
+            padding: EdgeInsets.all(size < 55 ? 2 : 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEAF2EC),
+              borderRadius: BorderRadius.circular(size < 55 ? 12 : 16),
+              border: Border.all(color: const Color(0xFFD9E5DC)),
+            ),
+            child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: size * .42, color: const Color(0xFF526F62)),
-                if (size >= 55 && !shelfPresentation)
+                Icon(icon, size: size * .42, color: const Color(0xFF20513C)),
+                if (size >= 55)
                   Flexible(
                     child: Text(
                       category == '기타'
@@ -239,13 +327,14 @@ class _CategoryArt extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: size < 80 ? 9 : 11,
-                        color: const Color(0xFF173E36),
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF1A2E25),
                       ),
                     ),
                   ),
               ],
             ),
-    );
+          );
   }
 }
 

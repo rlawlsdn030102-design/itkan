@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../design/app_theme.dart';
 import '../design/food_illustration.dart';
+import '../design/kitchen_motion.dart';
 import '../design/storage_interior.dart';
 import '../models/inventory.dart';
 import '../services/inventory_store.dart';
@@ -157,58 +158,99 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                         Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(color: Color(0xFFDED8CF)),
-                            ),
+                            color: FridgeTheme.ivory,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: FridgeTheme.line),
                           ),
                           child: Row(
-                            children: StorageType.values
-                                .map(
-                                  (s) => Expanded(
-                                    child: Semantics(
-                                      selected: _storage == s,
-                                      child: TextButton(
-                                        key: ValueKey('storage-${s.name}'),
-                                        onPressed: _saving
-                                            ? null
-                                            : () {
-                                                setState(() => _storage = s);
-                                                widget.onStorageChanged?.call(
-                                                  s,
-                                                );
-                                              },
-                                        style: TextButton.styleFrom(
-                                          minimumSize: const Size(48, 48),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 4,
-                                          ),
-                                          backgroundColor: Colors.transparent,
-                                          foregroundColor: _storage == s
-                                              ? FridgeTheme.sage
-                                              : FridgeTheme.muted,
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              4,
-                                            ),
-                                          ),
+                            children: StorageType.values.map((s) {
+                              final active = _storage == s;
+                              return Expanded(
+                                child: Semantics(
+                                  selected: active,
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    curve: Curves.easeOutCubic,
+                                    decoration: BoxDecoration(
+                                      color: active
+                                          ? Colors.white
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(10),
+                                      boxShadow: active
+                                          ? const [
+                                              BoxShadow(
+                                                color: Color(0x121A2E25),
+                                                blurRadius: 6,
+                                                offset: Offset(0, 2),
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: TextButton(
+                                      key: ValueKey('storage-${s.name}'),
+                                      onPressed: _saving
+                                          ? null
+                                          : () {
+                                              setState(() => _storage = s);
+                                              widget.onStorageChanged?.call(s);
+                                            },
+                                      style: TextButton.styleFrom(
+                                        minimumSize: const Size(48, 48),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
                                         ),
-                                        child: Text(
-                                          _place(s),
-                                          style: TextStyle(
-                                            decoration: _storage == s
-                                                ? TextDecoration.underline
-                                                : TextDecoration.none,
-                                            decorationThickness: 2,
-                                            fontWeight: _storage == s
-                                                ? FontWeight.w700
-                                                : FontWeight.w500,
+                                        backgroundColor: Colors.transparent,
+                                        foregroundColor: active
+                                            ? FridgeTheme.sage
+                                            : FridgeTheme.muted,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
                                           ),
                                         ),
                                       ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          if (active) ...[
+                                            Container(
+                                              width: 6,
+                                              height: 6,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: switch (s) {
+                                                  StorageType.fridge =>
+                                                    FridgeTheme.sage,
+                                                  StorageType.freezer =>
+                                                    FridgeTheme.frost,
+                                                  StorageType.pantry =>
+                                                    FridgeTheme.amber,
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(width: 5),
+                                          ],
+                                          Flexible(
+                                            child: Text(
+                                              _place(s),
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 13.5,
+                                                fontWeight: active
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                )
-                                .toList(),
+                                ),
+                              );
+                            }).toList(),
                           ),
                         ),
                       const SizedBox(height: 8),
@@ -218,20 +260,41 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                             IconButton(
                               key: const ValueKey('inventory-search-toggle'),
                               tooltip: '검색',
+                              isSelected: _searchExpanded,
+                              style: IconButton.styleFrom(
+                                backgroundColor: _searchExpanded
+                                    ? FridgeTheme.sageSoft
+                                    : null,
+                                foregroundColor: _searchExpanded
+                                    ? FridgeTheme.sage
+                                    : FridgeTheme.ink,
+                              ),
                               onPressed: () => setState(
                                 () => _searchExpanded = !_searchExpanded,
                               ),
-                              icon: const Icon(Icons.search_rounded, size: 22),
+                              icon: const Icon(Icons.search_rounded, size: 21),
                             ),
                             IconButton(
                               key: const ValueKey('inventory-filter-toggle'),
                               tooltip:
                                   '필터${_activeFilters == 0 ? '' : ' · $_activeFilters'}',
+                              isSelected: _filtersExpanded,
+                              style: IconButton.styleFrom(
+                                backgroundColor:
+                                    _filtersExpanded || _activeFilters > 0
+                                    ? FridgeTheme.sageSoft
+                                    : null,
+                                foregroundColor:
+                                    _filtersExpanded || _activeFilters > 0
+                                    ? FridgeTheme.sage
+                                    : FridgeTheme.ink,
+                              ),
                               onPressed: () => setState(
                                 () => _filtersExpanded = !_filtersExpanded,
                               ),
                               icon: Badge(
                                 isLabelVisible: _activeFilters > 0,
+                                backgroundColor: FridgeTheme.sage,
                                 label: Text('$_activeFilters'),
                                 child: const Icon(Icons.tune_rounded, size: 20),
                               ),
@@ -239,6 +302,15 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                             IconButton(
                               key: const ValueKey('inventory-view-toggle'),
                               tooltip: _list ? '선반 보기' : '목록 보기',
+                              isSelected: _list,
+                              style: IconButton.styleFrom(
+                                backgroundColor: _list
+                                    ? FridgeTheme.sageSoft
+                                    : null,
+                                foregroundColor: _list
+                                    ? FridgeTheme.sage
+                                    : FridgeTheme.ink,
+                              ),
                               onPressed: () => setState(() => _list = !_list),
                               icon: Icon(
                                 _list
@@ -251,6 +323,14 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                               key: const ValueKey('inventory-organize-toggle'),
                               tooltip: _organizing ? '정리 완료' : '정리',
                               isSelected: _organizing,
+                              style: IconButton.styleFrom(
+                                backgroundColor: _organizing
+                                    ? FridgeTheme.sage
+                                    : null,
+                                foregroundColor: _organizing
+                                    ? Colors.white
+                                    : FridgeTheme.ink,
+                              ),
                               onPressed: _saving
                                   ? null
                                   : () {
@@ -274,30 +354,43 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                           final selection =
                               widget.onSelectionModeChanged == null
                               ? null
-                              : TextButton(
-                                  key: const ValueKey(
-                                    'inventory-selection-toggle',
-                                  ),
-                                  style: TextButton.styleFrom(
-                                    minimumSize: const Size(48, 48),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
+                              : Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton(
+                                    key: const ValueKey(
+                                      'inventory-selection-toggle',
                                     ),
-                                  ),
-                                  onPressed: _saving
-                                      ? null
-                                      : () {
-                                          setState(() => _organizing = false);
-                                          widget.onSelectionModeChanged!();
-                                        },
-                                  child: Text(
-                                    widget.selecting
-                                        ? '선택 완료 · ${widget.selectedIds.length}'
-                                        : '요리 재료 선택',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
+                                    style: TextButton.styleFrom(
+                                      minimumSize: const Size(48, 48),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 8,
+                                      ),
+                                      backgroundColor: widget.selecting
+                                          ? FridgeTheme.sage
+                                          : FridgeTheme.sageSoft,
+                                      foregroundColor: widget.selecting
+                                          ? Colors.white
+                                          : FridgeTheme.sage,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                    ),
+                                    onPressed: _saving
+                                        ? null
+                                        : () {
+                                            setState(() => _organizing = false);
+                                            widget.onSelectionModeChanged!();
+                                          },
+                                    child: Text(
+                                      widget.selecting
+                                          ? '선택 완료 · ${widget.selectedIds.length}'
+                                          : '요리 재료 선택',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
                                 );
@@ -305,6 +398,7 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                               constraints.maxWidth < 310) {
                             return Wrap(
                               crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 2,
                               children: [...controls, ?selection],
                             );
                           }
@@ -544,26 +638,52 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: shelfRows == null
                       ? Padding(
-                          padding: const EdgeInsets.only(top: 4, bottom: 8),
+                          padding: const EdgeInsets.only(top: 4, bottom: 7),
                           child: Row(
                             children: [
+                              Container(
+                                width: 3,
+                                height: 13,
+                                decoration: BoxDecoration(
+                                  color: FridgeTheme.sage,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                              const SizedBox(width: 7),
                               Expanded(
                                 child: Text(
                                   _shelfName(shelfId),
                                   style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
                                     color: FridgeTheme.sage,
+                                    letterSpacing: -0.2,
                                   ),
                                 ),
                               ),
-                              Flexible(
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEEECE4),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: const Color(0xFFE3DFD3),
+                                    width: 0.7,
+                                  ),
+                                ),
                                 child: Text(
                                   '${widget.store.isDemo ? '샘플 · ' : ''}${grouped[shelfId]!.length}개',
                                   textAlign: TextAlign.right,
                                   style: const TextStyle(
-                                    fontSize: 12,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
                                     color: FridgeTheme.muted,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -654,143 +774,235 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
     ),
   );
 
-  Widget _listTile(InventoryBatch b) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: _draggable(
-      b,
-      Material(
-        color: const Color(0xFFFFFEFA),
-        borderRadius: BorderRadius.circular(16),
-        child: ListTile(
-          key: ValueKey('item-${b.id}'),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 8,
-          ),
-          leading: HeroMode(
-            enabled: !MediaQuery.disableAnimationsOf(context),
-            child: Hero(
-              tag: 'ingredient-${b.id}',
-              child: FoodIllustration(
-                name: b.name,
-                category: b.category,
-                artKey: b.artKey,
-                photoFile: b.photoFile,
-                size: 48,
+  Widget _listTile(InventoryBatch b) {
+    final days = b.daysRemaining();
+    final urgent = days != null && days <= 3;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: _draggable(
+        b,
+        TactilePress(
+          scaleDown: 0.985,
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: urgent
+                    ? const Color(0xFFEBC8B8)
+                    : const Color(0xFFE8E4D9),
               ),
-            ),
-          ),
-          title: Text(
-            b.name,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          subtitle: Text(
-            '${b.quantityLabel} · ${_place(b.storageType)} / ${_shelfName(b.shelfId)}\n${b.expiryLabel()}',
-          ),
-          isThreeLine: true,
-          trailing: !_organizing
-              ? null
-              : IconButton(
-                  key: ValueKey('move-${b.id}'),
-                  tooltip: '${b.name} 위치 변경',
-                  onPressed: _saving ? null : () => _chooseMove(b),
-                  icon: const Icon(Icons.drive_file_move_outline),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x0A1A2E25),
+                  blurRadius: 8,
+                  offset: Offset(0, 3),
                 ),
-          onTap: () => _openOrSelect(b),
-        ),
-      ),
-    ),
-  );
-
-  Widget _tile(InventoryBatch b) => _draggable(
-    b,
-    Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        InkWell(
-          key: ValueKey('item-${b.id}'),
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => _openOrSelect(b),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-            child: Column(
-              children: [
-                HeroMode(
-                  enabled: !MediaQuery.disableAnimationsOf(context),
-                  child: Hero(
-                    tag: 'ingredient-${b.id}',
-                    child: FoodIllustration(
-                      name: b.name,
-                      category: b.category,
-                      artKey: b.artKey,
-                      photoFile: b.photoFile,
-                      size: 72,
-                      shelfPresentation: true,
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(18),
+              child: ListTile(
+                key: ValueKey('item-${b.id}'),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                leading: Container(
+                  width: 52,
+                  height: 52,
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF7F5EE),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: FridgeTheme.line, width: 0.8),
+                  ),
+                  child: HeroMode(
+                    enabled: !MediaQuery.disableAnimationsOf(context),
+                    child: Hero(
+                      tag: 'ingredient-${b.id}',
+                      child: FoodIllustration(
+                        name: b.name,
+                        category: b.category,
+                        artKey: b.artKey,
+                        photoFile: b.photoFile,
+                        size: 44,
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 4),
-                GlassShelfLip(pantry: _storage == StorageType.pantry),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 8, 6, 6),
+                title: Text(
+                  b.name,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    color: FridgeTheme.ink,
+                  ),
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 2),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight:
-                              MediaQuery.textScalerOf(context).scale(14) * 1.4,
-                        ),
-                        child: Text(
-                          b.name,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            height: 1.4,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      Text(
+                        '${b.quantityLabel} · ${_place(b.storageType)} · ${_shelfName(b.shelfId)}',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.35,
+                          color: FridgeTheme.muted,
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            b.quantityLabel,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: FridgeTheme.muted,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            b.expiryLabel(),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: (b.daysRemaining() ?? 999) <= 3
-                                  ? FridgeTheme.terracotta
-                                  : FridgeTheme.muted,
-                            ),
-                          ),
-                        ],
+                      const SizedBox(height: 5),
+                      FreshnessPill(
+                        label: b.expiryLabel(),
+                        daysRemaining: days,
+                        compact: true,
                       ),
                     ],
                   ),
                 ),
-              ],
+                trailing: !_organizing
+                    ? null
+                    : IconButton(
+                        key: ValueKey('move-${b.id}'),
+                        tooltip: '${b.name} 위치 변경',
+                        onPressed: _saving ? null : () => _chooseMove(b),
+                        icon: const Icon(Icons.drive_file_move_outline),
+                      ),
+                onTap: () => _openOrSelect(b),
+              ),
             ),
           ),
         ),
-        if (_organizing)
-          IconButton(
-            key: ValueKey('move-${b.id}'),
-            tooltip: '${b.name} 위치 변경',
-            onPressed: _saving ? null : () => _chooseMove(b),
-            icon: const Icon(Icons.drive_file_move_outline, size: 19),
+      ),
+    );
+  }
+
+  Widget _tile(InventoryBatch b) {
+    final days = b.daysRemaining();
+    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final compactMeta = b.name.length <= 6 && scale <= 1.25;
+
+    return _draggable(
+      b,
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TactilePress(
+            scaleDown: 0.965,
+            child: InkWell(
+              key: ValueKey('item-${b.id}'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _openOrSelect(b),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                child: Column(
+                  children: [
+                    HeroMode(
+                      enabled: !MediaQuery.disableAnimationsOf(context),
+                      child: Hero(
+                        tag: 'ingredient-${b.id}',
+                        child: FoodIllustration(
+                          name: b.name,
+                          category: b.category,
+                          artKey: b.artKey,
+                          photoFile: b.photoFile,
+                          size: 74,
+                          shelfPresentation: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    GlassShelfLip(pantry: _storage == StorageType.pantry),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(6, 5, 6, 3),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (compactMeta)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    b.name,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      height: 1.32,
+                                      fontWeight: FontWeight.w700,
+                                      color: FridgeTheme.ink,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  b.quantityLabel,
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: FridgeTheme.muted,
+                                    fontWeight: FontWeight.w500,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            )
+                          else ...[
+                            Text(
+                              b.name,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                height: 1.32,
+                                fontWeight: FontWeight.w700,
+                                color: FridgeTheme.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              b.quantityLabel,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: FridgeTheme.muted,
+                                fontWeight: FontWeight.w500,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 3),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: FreshnessPill(
+                              label: b.expiryLabel(),
+                              daysRemaining: days,
+                              compact: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-      ],
-    ),
-  );
+          if (_organizing)
+            IconButton(
+              key: ValueKey('move-${b.id}'),
+              tooltip: '${b.name} 위치 변경',
+              onPressed: _saving ? null : () => _chooseMove(b),
+              icon: const Icon(Icons.drive_file_move_outline, size: 19),
+            ),
+        ],
+      ),
+    );
+  }
 
   Widget _draggable(InventoryBatch b, Widget child) => _selectionFrame(
     b,

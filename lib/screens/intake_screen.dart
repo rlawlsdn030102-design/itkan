@@ -14,6 +14,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../design/app_theme.dart';
+import '../design/kitchen_motion.dart';
 import '../models/inventory.dart';
 import '../services/inventory_store.dart';
 import '../widgets/common.dart';
@@ -384,15 +386,18 @@ class _IntakeScreenState extends State<IntakeScreen> {
     appBar: AppBar(title: const Text('재료 채우기')),
     body: SafeArea(
       child: ListView(
-        padding: const EdgeInsets.all(22),
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
         children: [
           Text(
             '편한 방법으로 알려주세요.',
-            style: Theme.of(context).textTheme.headlineSmall,
+            style: Theme.of(context).textTheme.headlineMedium,
           ),
-          const SizedBox(height: 8),
-          const Text('저장하기 전 한 번 더 확인할 수 있어요.'),
-          const SizedBox(height: 24),
+          const SizedBox(height: 6),
+          const Text(
+            '저장하기 전 한 번 더 확인할 수 있어요.',
+            style: TextStyle(fontSize: 13, color: FridgeTheme.muted),
+          ),
+          const SizedBox(height: 18),
           if (busy) const LinearProgressIndicator(),
           if (visionScanning)
             const InfoBox(
@@ -400,15 +405,98 @@ class _IntakeScreenState extends State<IntakeScreen> {
               icon: Icons.auto_awesome,
             ),
           if (error.isNotEmpty) InfoBox(error, icon: Icons.error_outline),
-          choice(
-            Icons.auto_awesome,
-            '식재료·냉장고 사진 AI 스캔 (갤러리)',
-            ai.isConfigured
-                ? '사진 속 식재료·포장 라벨을 AI가 인식해 초안을 만들어요'
-                : 'AI 연결 시 사진 속 식재료를 자동 인식해요',
-            () => scanVision(ImageSource.gallery),
-            highlight: true,
+          const Padding(
+            padding: EdgeInsets.only(bottom: 6),
+            child: Text(
+              'AI 스마트 스캔',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+                color: FridgeTheme.sage,
+              ),
+            ),
           ),
+          AtelierHeroCard(
+            radius: 22,
+            enabled: !busy,
+            onTap: () => scanVision(ImageSource.gallery),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: const Color(0x24FFFFFF),
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: const Color(0x36FFFFFF)),
+                  ),
+                  child: const Icon(
+                    Icons.auto_awesome,
+                    size: 20,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0x2E8CE0AE),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'VISION AI',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                            color: Color(0xFFE7F9ED),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        '식재료·냉장고 사진 AI 스캔 (갤러리)',
+                        style: TextStyle(
+                          fontSize: 14,
+                          letterSpacing: -0.45,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          height: 1.32,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        ai.isConfigured
+                            ? '사진 속 식재료·포장 라벨을 AI가 인식해 초안을 만들어요'
+                            : 'AI 연결 시 사진 속 식재료를 자동 인식해요',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: Color(0xDCEAF2EC),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: Color(0xD9FFFFFF),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
           choice(
             Icons.camera_enhance_outlined,
             '식재료·냉장고 사진 AI 촬영',
@@ -417,6 +505,19 @@ class _IntakeScreenState extends State<IntakeScreen> {
                 : 'AI 연결 시 촬영한 사진으로 품목 초안을 만들어요',
             () => scanVision(ImageSource.camera),
             highlight: true,
+            tag: 'CAMERA AI',
+          ),
+          const Padding(
+            padding: EdgeInsets.only(top: 14, bottom: 6),
+            child: Text(
+              '직접 · 영수증 · 음성',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.4,
+                color: FridgeTheme.muted,
+              ),
+            ),
           ),
           choice(Icons.edit_outlined, '직접 입력', '이름·수량·날짜를 직접 적어요', manual),
           choice(
@@ -442,6 +543,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 4),
           const InfoBox(
             '영수증에는 소비기한이 없는 경우가 많아요. 인식되지 않은 날짜는 미상으로 두고, 품목과 수량을 확인한 뒤 입고합니다.',
           ),
@@ -455,28 +557,118 @@ class _IntakeScreenState extends State<IntakeScreen> {
     String subtitle,
     VoidCallback onTap, {
     bool highlight = false,
-  }) => Card(
-    color: highlight ? const Color(0xFFF3F8EC) : null,
-    child: ListTile(
-      contentPadding: const EdgeInsets.all(14),
-      leading: Container(
-        padding: const EdgeInsets.all(10),
+    String? tag,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: TactilePress(
+      enabled: !busy,
+      scaleDown: 0.985,
+      child: DecoratedBox(
         decoration: BoxDecoration(
-          color: highlight
-              ? const Color(0xFFDCE8CE)
-              : const Color(0xFFEAF0DF),
-          borderRadius: BorderRadius.circular(14),
+          gradient: highlight
+              ? const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFFF3F8F4), Color(0xFFEAF3EC)],
+                )
+              : null,
+          color: highlight ? null : Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: highlight ? const Color(0xFFC8DEC9) : FridgeTheme.line,
+          ),
+          boxShadow: const [
+            BoxShadow(
+              color: FridgeTheme.shadow,
+              blurRadius: 8,
+              offset: Offset(0, 3),
+            ),
+          ],
         ),
-        child: Icon(
-          icon,
-          size: 24,
-          color: highlight ? const Color(0xFF2F5233) : null,
+        child: Material(
+          type: MaterialType.transparency,
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 10,
+            ),
+            leading: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: highlight ? const Color(0xFFD9EAE0) : FridgeTheme.cream,
+                borderRadius: BorderRadius.circular(14),
+                border: highlight
+                    ? Border.all(color: const Color(0xFFC1DBC9))
+                    : Border.all(color: FridgeTheme.line),
+              ),
+              child: Icon(
+                icon,
+                size: 22,
+                color: highlight ? FridgeTheme.sage : FridgeTheme.ink,
+              ),
+            ),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (tag != null) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD7E8DC),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      tag,
+                      style: const TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.7,
+                        color: FridgeTheme.sage,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                ],
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: FridgeTheme.ink,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                subtitle,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: FridgeTheme.muted,
+                ),
+              ),
+            ),
+            trailing: const Icon(
+              Icons.chevron_right,
+              size: 20,
+              color: FridgeTheme.muted,
+            ),
+            onTap: busy ? null : onTap,
+          ),
         ),
       ),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: busy ? null : onTap,
     ),
   );
 }
