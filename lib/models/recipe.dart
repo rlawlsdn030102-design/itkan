@@ -25,23 +25,39 @@ class RecipeIngredient {
   factory RecipeIngredient.fromJson(Map<String, dynamic> json) {
     final name = json['name'];
     final unit = json['unit'];
-    final qty = json['quantity'];
+    final rawQty = json['quantity'];
+    // AI가 '약간'·'150' 같은 문자열 수량을 보내는 경우: 숫자면 변환, 아니면 적당량(null)
+    final qty = rawQty is String
+        ? (rawQty.trim().isEmpty
+              ? null
+              : num.tryParse(rawQty.trim()) ??
+                    (unit == null || (unit is String && unit.trim().isEmpty)
+                        ? null
+                        : rawQty))
+        : rawQty;
+    // AI가 소금·후추 같은 적당량 재료를 quantity·unit 모두 null로 보내는 경우가 있어 빈 단위로 받음
+    final trimmedUnit = unit is String
+        ? unit.trim()
+        : (unit == null && qty == null ? '' : null);
     if (name is! String ||
         name.trim().isEmpty ||
-        unit is! String ||
-        (qty != null && (qty is! num || !qty.isFinite || qty <= 0))) {
+        trimmedUnit == null ||
+        (qty != null &&
+            (qty is! num || !qty.isFinite || qty <= 0 || trimmedUnit.isEmpty))) {
       throw const FormatException('재료 이름·수량·단위를 확인할 수 없어요.');
     }
     return RecipeIngredient(
       name: name.trim(),
       quantity: (qty as num?)?.toDouble(),
-      unit: unit,
+      unit: trimmedUnit,
       optional: json['optional'] == true,
     );
   }
 }
 
 class Recipe {
+  static int _autoIdSequence = 0;
+
   const Recipe({
     required this.id,
     required this.title,
@@ -88,15 +104,23 @@ class Recipe {
   };
   factory Recipe.fromJson(Map<String, dynamic> json, {String? sourceOverride}) {
     final title = json['title'];
-    final servings = json['servings'];
-    final minutes = json['minutes'];
+    int? parseWholeInt(Object? raw) {
+      if (raw is int) return raw;
+      if (raw is num && raw.isFinite && raw == raw.truncateToDouble()) {
+        return raw.toInt();
+      }
+      return null;
+    }
+
+    final servings = parseWholeInt(json['servings']);
+    final minutes = parseWholeInt(json['minutes']);
     final ingredients = json['ingredients'];
     final steps = json['steps'];
     if (title is! String ||
         title.trim().isEmpty ||
-        servings is! int ||
+        servings == null ||
         servings < 1 ||
-        minutes is! int ||
+        minutes == null ||
         minutes < 1 ||
         ingredients is! List ||
         ingredients.isEmpty ||
@@ -118,12 +142,16 @@ class Recipe {
         throw const FormatException('중복되거나 확인할 수 없는 재료가 있어요. 다시 요청해주세요.');
       }
     }
+    final rawId = json['id'];
+    final rawSource = json['source'];
+    final rawGeneratedAt = json['generatedAt'];
+    final rawPreferred = json['preferredBatchIds'];
     return Recipe(
-      id: json['id'] is String
-          ? json['id']
-          : 'recipe-${DateTime.now().microsecondsSinceEpoch}',
+      id: rawId is String && rawId.trim().isNotEmpty
+          ? rawId.trim()
+          : 'recipe-${DateTime.now().microsecondsSinceEpoch}-${_autoIdSequence++}',
       title: title.trim(),
-      source: sourceOverride ?? (json['source'] as String? ?? 'ai'),
+      source: sourceOverride ?? (rawSource is String ? rawSource : 'ai'),
       servings: servings,
       minutes: minutes,
       ingredients: ingredients.map((i) {
@@ -132,17 +160,14 @@ class Recipe {
       }).toList(),
       steps: steps.cast<String>(),
       generatedAt:
-          DateTime.tryParse(json['generatedAt'] as String? ?? '') ??
+          (rawGeneratedAt is String ? DateTime.tryParse(rawGeneratedAt) : null) ??
           DateTime.now(),
       reason: json['reason'] is String ? json['reason'] : '',
       allergens: (allergens as List?)?.cast<String>() ?? [],
       allergensKnown: json['allergensKnown'] == true,
-      preferredBatchIds:
-          (json['preferredBatchIds'] as List?)
-              ?.whereType<String>()
-              .toSet()
-              .toList() ??
-          const [],
+      preferredBatchIds: rawPreferred is List
+          ? rawPreferred.whereType<String>().toSet().toList()
+          : const [],
     );
   }
 }

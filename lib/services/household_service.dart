@@ -75,7 +75,7 @@ class HouseholdService {
       }
       if (name is! String ||
           name.trim().isEmpty ||
-          name.length > 40 ||
+          name.trim().length > 40 ||
           quantity is! num ||
           !quantity.isFinite ||
           quantity < 0 ||
@@ -107,7 +107,7 @@ class HouseholdService {
         throw const FormatException('보관 위치 또는 상태가 올바르지 않아요.');
       }
       final expiryRaw = data['expiryDate'];
-      final expiry = expiryRaw is String ? DateTime.tryParse(expiryRaw) : null;
+      final expiry = expiryRaw is String ? _strictDate(expiryRaw) : null;
       if (status != ExpiryStatus.unknown && expiry == null) {
         throw const FormatException('실제·추정 날짜에는 유효한 날짜가 필요해요.');
       }
@@ -125,7 +125,7 @@ class HouseholdService {
       }
       final originalDate = data['createdAt'];
       final stockedAt = originalDate is String
-          ? DateTime.tryParse(originalDate)
+          ? _strictDate(originalDate)
           : null;
       if (originalDate != null && stockedAt == null) {
         throw const FormatException('재료의 입고 날짜를 확인해주세요.');
@@ -145,8 +145,10 @@ class HouseholdService {
           openedStatus: opened,
           quantityMode: mode,
           stockLevel: level,
-          category: data['category'] is String && data['category'].length <= 30
-              ? data['category']
+          category: data['category'] is String &&
+                  (data['category'] as String).trim().isNotEmpty &&
+                  (data['category'] as String).trim().length <= 30
+              ? (data['category'] as String).trim()
               : '기타',
           createdAt: stockedAt ?? generated,
         ),
@@ -160,8 +162,12 @@ class HouseholdService {
     );
   }
 
-  bool alreadyImported(HouseholdSnapshot snapshot) =>
-      store.history.any((h) => h.requestId == snapshot.requestId);
+  bool alreadyImported(HouseholdSnapshot snapshot) => store.history.any(
+    (h) =>
+        !h.undone &&
+        (h.requestId == snapshot.requestId ||
+            (h.requestId?.startsWith('${snapshot.requestId}:retry:') ?? false)),
+  );
   Future<bool> importApproved(
     HouseholdSnapshot snapshot, {
     required bool approved,
@@ -171,11 +177,39 @@ class HouseholdService {
       throw StateError('보관함 모드가 바뀌었어요. 다시 미리보기를 확인해주세요.');
     }
     if (alreadyImported(snapshot)) return false;
+    final previousAttempts = store.history
+        .where(
+          (h) =>
+              h.requestId == snapshot.requestId ||
+              (h.requestId?.startsWith('${snapshot.requestId}:retry:') ?? false),
+        )
+        .length;
+    final effectiveRequestId = previousAttempts == 0
+        ? snapshot.requestId
+        : '${snapshot.requestId}:retry:$previousAttempts';
+    final effectiveBatches = previousAttempts == 0
+        ? snapshot.batches
+        : snapshot.batches
+              .map((b) => b.copyWith(id: '${b.id}:retry:$previousAttempts'))
+              .toList();
     await store.addMany(
-      snapshot.batches,
+      effectiveBatches,
       source: 'household_snapshot',
-      requestId: snapshot.requestId,
+      requestId: effectiveRequestId,
+      expectedDemo: snapshot.targetDemo,
     );
     return true;
   }
+}
+
+/// DateTime.tryParse는 2026-02-31을 2026-03-03으로 넘겨 버리므로 연·월·일이 그대로인지 확인
+DateTime? _strictDate(String raw) {
+  final parsed = DateTime.tryParse(raw.trim());
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(raw.trim());
+  if (parsed == null || m == null) return null;
+  final y = int.parse(m[1]!), mo = int.parse(m[2]!), d = int.parse(m[3]!);
+  final calendar = DateTime(y, mo, d);
+  return calendar.year == y && calendar.month == mo && calendar.day == d
+      ? parsed
+      : null;
 }

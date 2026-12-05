@@ -3,9 +3,7 @@ import 'dart:convert';
 import 'recipe.dart';
 
 String shoppingKeyFor(String name, String unit) => base64Url.encode(
-  utf8.encode(
-    '${name.trim().replaceAll(RegExp(r'\s+'), '').toLowerCase()}|$unit',
-  ),
+  utf8.encode('${ingredientKey(name)}|${unit.trim()}'),
 );
 
 class ShoppingItem {

@@ -47,6 +47,7 @@ class _PlanStore extends InventoryStore {
     String source = 'manual',
     String? requestId,
     int? expectedRevision,
+    bool? expectedDemo,
   }) async {
     final index = _items.indexWhere((b) => b.id == id);
     if (index < 0) throw StateError('재고를 찾을 수 없습니다.');
@@ -76,7 +77,11 @@ class _PlanStore extends InventoryStore {
   }
 
   @override
-  Future<void> undo(String changeId, {String? requestId}) async {
+  Future<void> undo(
+    String changeId, {
+    String? requestId,
+    bool? expectedDemo,
+  }) async {
     final idx = _changes.indexWhere((c) => c.id == changeId);
     if (idx < 0) return;
     final change = _changes[idx];

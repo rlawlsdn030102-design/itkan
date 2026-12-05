@@ -151,7 +151,13 @@ class ExpiringRescueCard extends StatelessWidget {
     final previewNames = previewItems
         .map((b) {
           final days = b.daysRemaining();
-          final tag = days == 0 ? 'D-day' : 'D-$days';
+          final tag = days == null
+              ? '기한 미상'
+              : days < 0
+              ? '${-days}일 지남'
+              : days == 0
+              ? 'D-day'
+              : 'D-$days';
           return '${b.name}($tag)';
         })
         .join(' · ');

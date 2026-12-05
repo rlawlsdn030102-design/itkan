@@ -21,10 +21,16 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
   String? error, result;
   final input = TextEditingController();
   HouseholdSnapshot? preview;
-  String get key => 'household_${widget.store.isDemo ? 'demo' : 'real'}';
+  late final bool _demo = widget.store.isDemo;
+  String get key => 'household_${_demo ? 'demo' : 'real'}';
+  void _onStoreChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void initState() {
     super.initState();
+    widget.store.addListener(_onStoreChanged);
     load();
   }
 
@@ -51,6 +57,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
 
   @override
   void dispose() {
+    widget.store.removeListener(_onStoreChanged);
     input.dispose();
     super.dispose();
   }
@@ -98,7 +105,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
           ],
         ),
       );
-      if (ok != true) return;
+      if (ok != true || !mounted) return;
     }
     await run(() async {
       final prefs = await SharedPreferences.getInstance();
@@ -161,14 +168,30 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
       setState(() => error = '공유할 보유 재료가 없어요.');
       return;
     }
-    final text = service.exportSnapshot();
+    late final String text;
+    try {
+      text = service.exportSnapshot();
+      setState(() => error = null);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => error = e
+              .toString()
+              .replaceFirst('FormatException: ', '')
+              .replaceFirst('Bad state: ', ''),
+        );
+      }
+      return;
+    }
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('재고 스냅샷 내보내기'),
-        content: SizedBox(
-          width: 400,
-          height: 300,
+        content: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 400,
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.5,
+          ),
           child: SingleChildScrollView(child: SelectableText(text)),
         ),
         actions: [
@@ -217,7 +240,7 @@ class _HouseholdScreenState extends State<HouseholdScreen> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     await run(() async {
       final added = await service.importApproved(snapshot, approved: true);
       if (mounted) {

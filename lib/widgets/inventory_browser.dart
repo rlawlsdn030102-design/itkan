@@ -886,7 +886,8 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
   Widget _tile(InventoryBatch b) {
     final days = b.daysRemaining();
     final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    final compactMeta = b.name.length <= 6 && scale <= 1.25;
+    final compactMeta =
+        b.name.length <= 6 && b.quantityLabel.length <= 8 && scale <= 1.25;
 
     return _draggable(
       b,
@@ -941,15 +942,20 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                Text(
-                                  b.quantityLabel,
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    color: FridgeTheme.muted,
-                                    fontWeight: FontWeight.w500,
-                                    fontFeatures: [
-                                      FontFeature.tabularFigures(),
-                                    ],
+                                Flexible(
+                                  flex: 0,
+                                  child: Text(
+                                    b.quantityLabel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      color: FridgeTheme.muted,
+                                      fontWeight: FontWeight.w500,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1267,34 +1273,61 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
       _message('보관함 모드가 바뀌었어요. 다시 이동해주세요.');
       return;
     }
+    final mode = expectedMode ?? widget.store.isDemo;
     setState(() => _saving = true);
     try {
       await widget.store.update(
         b.copyWith(storageType: location, shelfId: shelf, slotId: null),
         source: source,
+        expectedDemo: mode,
         requestId:
             requestId ??
             'move-${DateTime.now().microsecondsSinceEpoch}-${b.id}',
       );
       if (!mounted) return;
-      final change = widget.store.history.first;
-      ScaffoldMessenger.of(context).showSnackBar(
+      final change = widget.store.history.firstOrNull;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
             '${b.name} → ${_place(location)} · ${_shelfName(shelf)}',
           ),
           duration: const Duration(seconds: 5),
-          action: SnackBarAction(
-            label: '실행 취소',
-            onPressed: () async {
-              try {
-                await widget.store.undo(change.id);
-                if (mounted) _message('이동 전 위치로 되돌렸어요.');
-              } catch (_) {
-                if (mounted) _message('후속 변경이 있어 되돌릴 수 없어요. 변경 이력을 확인해주세요.');
-              }
-            },
-          ),
+          action: change == null
+              ? null
+              : SnackBarAction(
+                  label: '실행 취소',
+                  onPressed: () async {
+                    if (widget.store.isDemo != mode) {
+                      if (messenger.mounted) {
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text('보관함 모드가 바뀌어 되돌릴 수 없어요.'),
+                          ),
+                        );
+                      }
+                      return;
+                    }
+                    try {
+                      await widget.store.undo(change.id, expectedDemo: mode);
+                      if (messenger.mounted) {
+                        messenger.showSnackBar(
+                          const SnackBar(content: Text('이동 전 위치로 되돌렸어요.')),
+                        );
+                      }
+                    } catch (_) {
+                      if (messenger.mounted) {
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              '후속 변경이 있어 되돌릴 수 없어요. 변경 이력을 확인해주세요.',
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                ),
         ),
       );
     } catch (_) {

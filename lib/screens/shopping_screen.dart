@@ -64,11 +64,12 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
   }
 
   void inventoryChanged() {
+    if (!mounted) return;
     if (demo != widget.store.isDemo) {
       demo = widget.store.isDemo;
       setState(() => loading = true);
       load();
-    } else if (mounted) {
+    } else {
       setState(() {});
     }
   }
@@ -502,7 +503,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
     final name = TextEditingController(), qty = TextEditingController();
     String unit = '개';
     final form = GlobalKey<FormState>();
-    final entry = await showDialog<(String, double?, String)>(
+    final route = DialogRoute<(String, double?, String)>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('장볼 재료 추가'),
@@ -536,7 +537,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
                 initialValue: unit,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: '단위'),
-                items: ['개', '팩', 'g', 'kg', 'ml', 'L']
+                items: ['개', '팩', '봉', '병', '캔', 'g', 'kg', 'ml', 'L']
                     .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                     .toList(),
                 onChanged: (v) => unit = v!,
@@ -564,6 +565,10 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
         ],
       ),
     );
+    final entry = await Navigator.of(context).push(route);
+    await route.completed;
+    name.dispose();
+    qty.dispose();
     if (mounted && widget.store.isDemo == mode && entry != null) {
       await run(
         () => shopping.addManual(entry.$1, quantity: entry.$2, unit: entry.$3),

@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../services/storage_preferences.dart';
 
@@ -208,12 +209,50 @@ Future<void> recoverPendingIntake(
   }
 }
 
-String _inferVisionMimeType(XFile image) {
+String _detectVisionMimeType(Uint8List bytes, XFile image) {
+  if (bytes.length >= 3 &&
+      bytes[0] == 0xFF &&
+      bytes[1] == 0xD8 &&
+      bytes[2] == 0xFF) {
+    return 'image/jpeg';
+  }
+  if (bytes.length >= 4 &&
+      bytes[0] == 0x89 &&
+      bytes[1] == 0x50 &&
+      bytes[2] == 0x4E &&
+      bytes[3] == 0x47) {
+    return 'image/png';
+  }
+  if (bytes.length >= 12 &&
+      bytes[0] == 0x52 &&
+      bytes[1] == 0x49 &&
+      bytes[2] == 0x46 &&
+      bytes[3] == 0x46 &&
+      bytes[8] == 0x57 &&
+      bytes[9] == 0x45 &&
+      bytes[10] == 0x42 &&
+      bytes[11] == 0x50) {
+    return 'image/webp';
+  }
+  if (bytes.length >= 12 &&
+      bytes[4] == 0x66 &&
+      bytes[5] == 0x74 &&
+      bytes[6] == 0x79 &&
+      bytes[7] == 0x70) {
+    final brand = String.fromCharCodes(bytes.sublist(8, 12)).toLowerCase();
+    if ({'heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1', 'avif'}
+        .contains(brand)) {
+      return 'image/heic';
+    }
+  }
+  final lower = (image.name.isNotEmpty ? image.name : image.path).toLowerCase();
+  if (lower.endsWith('.heic') || lower.endsWith('.heif')) {
+    return 'image/heic';
+  }
   final explicit = image.mimeType?.trim().toLowerCase();
   if (explicit != null && AiService.allowedVisionMimes.contains(explicit)) {
     return explicit;
   }
-  final lower = (image.name.isNotEmpty ? image.name : image.path).toLowerCase();
   if (lower.endsWith('.png')) return 'image/png';
   if (lower.endsWith('.webp')) return 'image/webp';
   return 'image/jpeg';
@@ -336,7 +375,14 @@ class _IntakeScreenState extends State<IntakeScreen> {
       if (!mounted || image == null) return;
       final bytes = await image.readAsBytes();
       if (!mounted || mode != widget.store.isDemo) return;
-      final mimeType = _inferVisionMimeType(image);
+      final mimeType = _detectVisionMimeType(bytes, image);
+      if (mimeType == 'image/heic') {
+        throw FormatException(
+          source == ImageSource.camera
+              ? 'HEIC 형식 사진은 바로 분석할 수 없어요. 카메라 설정에서 저장 형식을 JPG로 변경한 뒤 다시 촬영해주세요.'
+              : 'HEIC 형식 사진은 바로 분석할 수 없어요. JPG/PNG 사진으로 선택하거나 아래 "식재료·냉장고 사진 AI 촬영"을 이용해주세요.',
+        );
+      }
       final storage = await preferredStorage();
       if (!mounted || mode != widget.store.isDemo) return;
       final candidates = await IntakeAiService(ai).parseImage(
@@ -673,25 +719,57 @@ class _IntakeScreenState extends State<IntakeScreen> {
   );
 }
 
+final _receiptNoisePattern = RegExp(
+  r'합계|소계|총액|총계|총구매|총판매|결제|카드|신용|체크|현금|거스름|잔돈|부가세|부가가치세|과세물품|면세물품|과세품|면세품|과세액|면세액|과세합계|면세합계|과세매출|면세매출|비과세|^(?:과세|면세)(?:\s|$)|물품가액|공급가액|할인|에누리|쿠폰|포인트|적립|마일리지|멤버십|승인|취소|일시불|할부|받을금액|받은금액|내실금액|결제금액|거래금액|청구|영수증|현금영수증|국세청|소득공제|지출증빙|사업자|대표자?|법인|가맹점|단말기|전화|연락처|주소|홈페이지|이마트|홈플러스|롯데마트|트레이더스|코스트코|하나로마트|농협|GS25|CU|세븐일레븐|이마트24|다이소|올리브영|쿠팡|마켓컬리|노브랜드|스타벅스|지점|점포|매장|신한|국민|삼성|현대|우리|하나카드|비씨|롯데카드|카카오페이|네이버페이|토스|삼성페이|애플페이|품명|상품명|상품코드|단가|수량|금액|매출|거래일|판매일|발행일|출력일|교환|환불|반품|주차|고객센터|문의|감사합니다|이용해|방문해|지참|비닐봉투|종량제|쇼핑백|재사용봉투|봉투|보증금|공병|담당|캐셔|계산원|전표|매입사|거래번호|주문번호|회원|고객|POS|TEL|FAX|HTTP|WWW\.',
+  caseSensitive: false,
+);
+
+final _receiptSentenceEnding = RegExp(
+  r'(?:합니다|바랍니다|가능합니다|않습니다|주세요|드립니다|됩니다|입니다)[.!]?$',
+);
+
 /// Conservative candidate extraction. Quantities/prices on receipts are not
 /// treated as package quantities. Every candidate is editable and unselected.
 List<InventoryBatch> receiptCandidates(String text) {
   final now = DateTime.now();
   final results = <InventoryBatch>[];
+  final seen = <String>{};
   for (final line in text.split('\n')) {
     final cleaned = line.trim();
     if (cleaned == '[개인정보 가림]' ||
         cleaned.isEmpty ||
         !RegExp(r'[가-힣A-Za-z]').hasMatch(cleaned) ||
-        RegExp(r'합계|결제|카드|부가세|사업자|영수증|전화|주소|승인|과세|면세|할인|현금|거스름')
-            .hasMatch(cleaned)) {
+        _receiptSentenceEnding.hasMatch(cleaned)) {
       continue;
     }
-    final name = cleaned
-        .replaceAll(RegExp(r'\s+[\d,]+(?:\.\d+)?(?:\s|$).*'), '')
-        .replaceAll(RegExp(r'^\d+\s+'), '')
+    // Skip date/time/barcode-heavy lines like "2026-12-04 14:32:10" or "8801234567890".
+    if (RegExp(r'\b20\d{2}[-./]\d{1,2}[-./]\d{1,2}\b|\b\d{1,2}:\d{2}(?::\d{2})?\b|\b\d{8,}\b')
+        .hasMatch(cleaned)) {
+      continue;
+    }
+    // Strip leading item index, tax tags like [면세]/[과세], and bullet markers first.
+    var stripped = cleaned
+        .replaceFirst(RegExp(r'^\d{1,3}[).:\-]?\s+'), '')
+        .replaceFirst(RegExp(r'^(?:\[(?:면세|과세|행사|기획)\]|\((?:면|과|면세|과세)\))\s*'), '')
+        .replaceFirst(RegExp(r'^(?:[*#•·\-]+\s*|[Pp]\s+)'), '')
         .trim();
-    if (name.length < 2) continue;
+    if (stripped.isEmpty || _receiptNoisePattern.hasMatch(stripped)) {
+      continue;
+    }
+    final name = stripped
+        .replaceAll(RegExp(r'\s+[\d,]+(?:\.\d+)?(?:\s|$).*'), '')
+        .replaceAll(RegExp(r'\s*[\d,]+원$'), '')
+        .replaceAll(RegExp(r'\s*[xX×*]\s*\d+$'), '')
+        .trim();
+    final letterCount = RegExp(r'[가-힣A-Za-z]').allMatches(name).length;
+    if (name.length < 2 || letterCount < 2) continue;
+    // Skip standalone store branch names like "강남점", "역삼지점" or English-only codes.
+    if (RegExp(r'^[가-힣A-Za-z0-9]{1,10}(?:지점|점|마트|스토어)$').hasMatch(name) ||
+        RegExp(r'^[A-Z0-9\-_/.]+$').hasMatch(name)) {
+      continue;
+    }
+    final dedupKey = name.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    if (!seen.add(dedupKey)) continue;
     results.add(
       InventoryBatch(
         id: 'ocr_${now.microsecondsSinceEpoch}_${results.length}',
@@ -796,58 +874,64 @@ class _CandidateScreenState extends State<CandidateScreen> {
     int? index, {
     IntakePhotoRequest? restoration,
   }) async {
+    if (busy) return;
     final store = widget.store;
     final photos = widget.photoService;
     if (initialMode != store.isDemo) {
       inform(context, '보관함 모드가 바뀌었어요. 후보 화면을 다시 열어주세요.');
       return;
     }
-    final previous = index == null ? null : drafts[index];
-    final candidate = CandidatePhotoContext(
-      source: widget.source,
-      text: widget.source == 'ocr'
-          ? redactReceipt(sourceText.text)
-          : sourceText.text,
-      batches: List.of(drafts),
-      chosen: Set.of(chosen),
-      needsReview: Set.of(needsReview),
-      evidence: Map.of(evidence),
-      createdPhotos: Set.of(createdPhotos),
-      editIndex: index,
-      receiptDigest:
-          widget.receiptDigest ??
-          (widget.source == 'ocr' ? receiptFingerprint(widget.rawText) : null),
-    );
-    final result = await Navigator.push<InventoryBatch>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => BatchForm(
-          store: store,
-          initial: previous,
-          confirmSave: false,
-          candidate: candidate,
-          restoration: restoration,
-          recoveredPhoto: restoration == null ? null : widget.recoveredPhoto,
-          photoService: photos,
+    setState(() => busy = true);
+    try {
+      final previous = index == null ? null : drafts[index];
+      final candidate = CandidatePhotoContext(
+        source: widget.source,
+        text: widget.source == 'ocr'
+            ? redactReceipt(sourceText.text)
+            : sourceText.text,
+        batches: List.of(drafts),
+        chosen: Set.of(chosen),
+        needsReview: Set.of(needsReview),
+        evidence: Map.of(evidence),
+        createdPhotos: Set.of(createdPhotos),
+        editIndex: index,
+        receiptDigest:
+            widget.receiptDigest ??
+            (widget.source == 'ocr' ? receiptFingerprint(widget.rawText) : null),
+      );
+      final result = await Navigator.push<InventoryBatch>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => BatchForm(
+            store: store,
+            initial: previous,
+            confirmSave: false,
+            candidate: candidate,
+            restoration: restoration,
+            recoveredPhoto: restoration == null ? null : widget.recoveredPhoto,
+            photoService: photos,
+          ),
         ),
-      ),
-    );
-    if (result == null) return;
-    if (result.photoFile case final file? when file != previous?.photoFile) {
-      createdPhotos.add(file);
-    }
-    if (!mounted || initialMode != store.isDemo) {
-      await cleanupIntakePhotos(store, Set.of(createdPhotos), photos: photos);
-      return;
-    }
-    setState(() {
-      if (index == null) {
-        drafts.add(result);
-      } else {
-        drafts[index] = result;
-        needsReview.remove(previous!.id);
+      );
+      if (result == null) return;
+      if (result.photoFile case final file? when file != previous?.photoFile) {
+        createdPhotos.add(file);
       }
-    });
+      if (!mounted || initialMode != store.isDemo) {
+        await cleanupIntakePhotos(store, Set.of(createdPhotos), photos: photos);
+        return;
+      }
+      setState(() {
+        if (index == null) {
+          drafts.add(result);
+        } else {
+          drafts[index] = result;
+          needsReview.remove(previous!.id);
+        }
+      });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> structureReceipt() async {
@@ -874,12 +958,21 @@ class _CandidateScreenState extends State<CandidateScreen> {
           evidence[c.batch.id] = c.evidence;
           if (c.needsQuantityReview) needsReview.add(c.batch.id);
         }
-        aiMessage = 'AI가 정리한 초안입니다. 원문과 비교한 뒤 선택해주세요.';
+        aiMessage = candidates.isEmpty
+            ? '영수증에서 식재료 품목을 찾지 못했어요. 원문을 확인하거나 빠진 재료 추가로 직접 등록해주세요.'
+            : 'AI가 식재료 ${candidates.length}개만 추려 정리했어요. 원문과 비교한 뒤 선택해주세요.';
       });
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
+        final detail = e is FormatException
+            ? e.message
+            : e is StateError
+            ? e.message
+            : null;
         setState(
-          () => aiMessage = 'AI 정리를 완료하지 못했어요. 기존 후보를 직접 수정하거나 다시 시도해주세요.',
+          () => aiMessage = detail != null
+              ? 'AI 정리 실패: $detail 기존 후보를 직접 수정하거나 다시 시도해주세요.'
+              : 'AI 정리를 완료하지 못했어요. 기존 후보를 직접 수정하거나 다시 시도해주세요.',
         );
       }
     } finally {
@@ -929,13 +1022,31 @@ class _CandidateScreenState extends State<CandidateScreen> {
                       icon: Icons.auto_awesome,
                     ),
                   if (widget.source == 'ocr' && ai.isConfigured) ...[
-                    const Text(
-                      'AI 정리를 누르면 아래 마스킹 원문이 AI 서비스로 전송됩니다. 개인정보가 남았는지 먼저 확인해주세요.',
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: FridgeTheme.sageSoft,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFC8DEC9)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            '영수증에는 매장·결제·생활용품 문구가 섞여 있을 수 있어요. AI 정리를 누르면 아래 마스킹 원문이 AI 서비스로 전송되어 식재료만 추려집니다. 개인정보가 남았는지 먼저 확인해주세요.',
+                            style: TextStyle(fontSize: 12.5, height: 1.45),
+                          ),
+                          const SizedBox(height: 10),
+                          FilledButton.icon(
+                            onPressed: busy ? null : structureReceipt,
+                            icon: const Icon(Icons.auto_awesome, size: 18),
+                            label: const Text('AI로 품목 정리하기'),
+                          ),
+                        ],
+                      ),
                     ),
-                    OutlinedButton(
-                      onPressed: busy ? null : structureReceipt,
-                      child: const Text('AI로 품목 정리하기'),
-                    ),
+                    const SizedBox(height: 8),
                   ],
                   if (widget.source == 'ocr' && !ai.isConfigured)
                     const InfoBox('AI 연결 없이도 이 기기에서 영수증 후보를 수정하고 입고할 수 있어요.'),
@@ -1115,8 +1226,18 @@ class _CandidateScreenState extends State<CandidateScreen> {
           Navigator.pop(context);
         }
       }
-    } catch (_) {
-      if (mounted) inform(context, '저장하지 못했어요. 다시 시도해주세요.');
+    } catch (e) {
+      if (mounted) {
+        final detail = e is ArgumentError
+            ? '${e.message}'
+            : e is StateError
+            ? e.message
+            : null;
+        inform(
+          context,
+          detail == null ? '저장하지 못했어요. 다시 시도해주세요.' : '저장하지 못했어요. $detail',
+        );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1124,14 +1245,36 @@ class _CandidateScreenState extends State<CandidateScreen> {
 }
 
 List<InventoryBatch> localIntakeCandidates(String raw, StorageType storage) {
-  final text = raw.replaceAllMapped(
+  var text = raw.replaceAllMapped(
     RegExp(r'(\d),(?=\d{3}(?:\D|$))'),
     (m) => m[1]!,
   );
-  final parts = text.split(RegExp(r'\s*[,，;\n]\s*|\s+(?:그리고|및)\s+'));
-  if (parts.length > 30) return [];
+  for (final entry in const {
+    '한 개': '1개',
+    '두 개': '2개',
+    '세 개': '3개',
+    '네 개': '4개',
+    '다섯 개': '5개',
+    '한 팩': '1팩',
+    '두 팩': '2팩',
+    '세 팩': '3팩',
+    '한 봉': '1봉',
+    '두 봉': '2봉',
+    '한 병': '1병',
+    '두 병': '2병',
+    '한 캔': '1캔',
+    '두 캔': '2캔',
+  }.entries) {
+    text = text.replaceAll(entry.key, entry.value);
+  }
+  final parts = text
+      .split(RegExp(r'\s*[,，;\n]\s*|\s+(?:그리고|및|하고)\s+|(?<=(?:kg|ml|g|L|개|팩|봉|병|캔))(?:이랑|랑|하고)\s+'))
+      .map((p) => p.trim())
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (parts.isEmpty || parts.length > 30) return [];
   final item = RegExp(
-    r'^(.+?)\s*(\d+(?:\.\d+)?)\s*(kg|ml|g|L|개|팩|봉|병|캔)\s*(?:추가해\s*줘|추가|등록해\s*줘|등록)?[.!]?$',
+    r'^(.+?)\s*(\d+(?:\.\d+)?)\s*(kg|ml|g|L|개|팩|봉|병|캔)\s*(?:추가해\s*줘요?|추가해\s*줘|추가|등록해\s*줘요?|등록해\s*줘|등록|넣어\s*줘요?|넣어\s*줘|넣어|샀어요?|사왔어요?|구매했어요?|구매)?[.!]?$',
   );
   final embeddedQuantity = RegExp(
     r'\d\s*(?:kg|ml|g|L|개|팩|봉|병|캔)(?:\s|와|과|하고|랑|$)',
@@ -1139,7 +1282,7 @@ List<InventoryBatch> localIntakeCandidates(String raw, StorageType storage) {
   final result = <InventoryBatch>[];
   final stamp = DateTime.now().microsecondsSinceEpoch;
   for (final part in parts) {
-    final match = item.firstMatch(part.trim());
+    final match = item.firstMatch(part);
     if (match == null) return [];
     final name = match[1]!.trim();
     final qty = double.tryParse(match[2]!);
@@ -1179,6 +1322,7 @@ class _VoiceScreenState extends State<VoiceScreen> {
   late final text = TextEditingController(text: widget.initialText);
   bool busy = false;
   bool listening = false;
+  bool _startingListen = false;
   String message = '마이크 버튼을 누르고 말해주세요. 글로 입력해도 됩니다.';
   @override
   void dispose() {
@@ -1189,11 +1333,13 @@ class _VoiceScreenState extends State<VoiceScreen> {
   }
 
   Future<void> listen() async {
+    if (_startingListen) return;
     if (listening) {
       await speech.stop();
       if (mounted) setState(() => listening = false);
       return;
     }
+    _startingListen = true;
     try {
       final available = await speech.initialize(
         onError: (_) {
@@ -1227,6 +1373,8 @@ class _VoiceScreenState extends State<VoiceScreen> {
           message = '음성 연결에 실패했어요. 글로 입력해주세요.';
         });
       }
+    } finally {
+      _startingListen = false;
     }
   }
 
@@ -1234,32 +1382,41 @@ class _VoiceScreenState extends State<VoiceScreen> {
     if (busy) return;
     final raw = text.text.trim();
     final mode = widget.store.isDemo;
-    final storage = await preferredStorage();
-    if (!mounted || mode != widget.store.isDemo) return;
-    final batches = localIntakeCandidates(raw, storage);
-    if (batches.isEmpty) {
-      inform(context, '“두부 1개, 우유 2팩”처럼 품목마다 이름·수량·단위를 입력해주세요.');
-      return;
-    }
-    await speech.stop();
-    if (!mounted || mode != widget.store.isDemo) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => CandidateScreen(
-          store: widget.store,
-          rawText: raw,
-          source: 'voice_or_text',
-          drafts: batches,
+    setState(() {
+      busy = true;
+      listening = false;
+    });
+    try {
+      await speech.stop();
+      final storage = await preferredStorage();
+      if (!mounted || mode != widget.store.isDemo) return;
+      final batches = localIntakeCandidates(raw, storage);
+      if (batches.isEmpty) {
+        inform(context, '“두부 1개, 우유 2팩”처럼 품목마다 이름·수량·단위를 입력해주세요.');
+        return;
+      }
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => CandidateScreen(
+            store: widget.store,
+            rawText: raw,
+            source: 'voice_or_text',
+            drafts: batches,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> previewAi() async {
-    if (busy || !ai.isConfigured || text.text.trim().isEmpty) return;
-    await speech.stop();
-    if (!mounted) return;
+    if (busy || !ai.isConfigured) return;
+    if (text.text.trim().isEmpty) {
+      inform(context, '등록할 재료를 말하거나 입력해주세요. 예: 우유 2팩, 달걀 6개 샀어');
+      return;
+    }
     final mode = widget.store.isDemo;
     final raw = redactReceipt(text.text.trim());
     setState(() {
@@ -1267,10 +1424,19 @@ class _VoiceScreenState extends State<VoiceScreen> {
       listening = false;
     });
     try {
+      await speech.stop();
+      if (!mounted || mode != widget.store.isDemo) return;
       final storage = await preferredStorage();
       if (!mounted || mode != widget.store.isDemo) return;
       final candidates = await IntakeAiService(ai).parse(raw, storage: storage);
       if (!mounted || mode != widget.store.isDemo) return;
+      if (candidates.isEmpty) {
+        setState(
+          () => message =
+              '입력에서 식재료 품목을 찾지 못했어요. 예: 우유 2팩, 달걀 6개 샀어',
+        );
+        return;
+      }
       await Navigator.push(
         context,
         MaterialPageRoute<void>(
@@ -1282,11 +1448,17 @@ class _VoiceScreenState extends State<VoiceScreen> {
           ),
         ),
       );
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
+        final detail = e is FormatException
+            ? e.message
+            : e is StateError
+            ? e.message
+            : null;
         setState(
-          () => message =
-              'AI로 정리하지 못했어요. 다시 시도하거나 간단 입력 확인을 이용해주세요. 입력은 그대로 남아 있어요.',
+          () => message = detail != null
+              ? 'AI 정리 실패: $detail 다시 시도하거나 간단 입력 확인을 이용해주세요.'
+              : 'AI로 정리하지 못했어요. 다시 시도하거나 간단 입력 확인을 이용해주세요. 입력은 그대로 남아 있어요.',
         );
       }
     } finally {

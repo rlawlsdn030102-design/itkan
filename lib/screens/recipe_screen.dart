@@ -37,12 +37,18 @@ class _RecipeScreenState extends State<RecipeScreen> {
   final Map<String, int> _usageRevisions = {};
   final FlutterTts _tts = FlutterTts();
   bool _speaking = false;
+  bool _startingTts = false;
   Recipe? _sessionRecipe;
   Recipe get recipe => _sessionRecipe ?? widget.recipe;
+
+  void _onStoreChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
+    widget.store.addListener(_onStoreChanged);
     if (widget.autoResume) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted || !_canResume) return;
@@ -68,7 +74,11 @@ class _RecipeScreenState extends State<RecipeScreen> {
     if (!mounted) return;
     final session = widget.store.cookingSession;
     if (session == null || session['status'] == 'ended') {
-      if (_sessionId != null) _returnToDetail();
+      if (_sessionId != null) {
+        _returnToDetail();
+      } else {
+        setState(() {});
+      }
       return;
     }
     if (session['status'] == 'completed') {
@@ -76,10 +86,15 @@ class _RecipeScreenState extends State<RecipeScreen> {
         setState(() => _mode = 'done');
       } else if (_sessionId != null) {
         _returnToDetail();
+      } else {
+        setState(() {});
       }
       return;
     }
-    if (_sessionId == null && session['recipeId'] != recipe.id) return;
+    if (_sessionId == null && session['recipeId'] != recipe.id) {
+      setState(() {});
+      return;
+    }
     final savedRecipe = Recipe.fromJson(
       Map<String, dynamic>.from(session['recipe'] as Map),
     );
@@ -96,14 +111,30 @@ class _RecipeScreenState extends State<RecipeScreen> {
           ? 'usage'
           : 'cooking';
     });
-    if (!sameUsage && session['status'] == 'awaitingUsage') {
-      await _prepareUsage();
+    if (session['status'] == 'awaitingUsage') {
+      final inventoryDrifted =
+          !sameUsage ||
+          _usageRevisions.entries.any(
+            (e) =>
+                widget.store.activeBatches
+                    .where((b) => b.id == e.key)
+                    .firstOrNull
+                    ?.revision !=
+                e.value,
+          ) ||
+          savedRecipe.ingredients.any(
+            (i) => _batches(i).any((b) => !_amounts.containsKey(b.id)),
+          );
+      if (inventoryDrifted) {
+        await _prepareUsage();
+      }
     }
   }
 
   void _returnToDetail() {
     setState(() {
       _sessionId = null;
+      _sessionRecipe = null;
       _mode = 'detail';
       _paused = false;
       _step = 0;
@@ -112,6 +143,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
 
   @override
   void dispose() {
+    widget.store.removeListener(_onStoreChanged);
     _tts.stop().catchError((_) => null);
     for (final c in _amounts.values) {
       c.dispose();
@@ -190,9 +222,12 @@ class _RecipeScreenState extends State<RecipeScreen> {
           ],
         ),
       );
-      if (replace != true) return;
+      if (replace != true || !mounted) return;
     }
     await _run(() async {
+      final prevRecipe = _sessionRecipe;
+      final prevId = _sessionId;
+      final prevStep = _step;
       _sessionRecipe = resume
           ? Recipe.fromJson(Map<String, dynamic>.from(active!['recipe'] as Map))
           : recipe;
@@ -206,10 +241,17 @@ class _RecipeScreenState extends State<RecipeScreen> {
             )
           : 0;
       if (!awaitingUsage) {
-        await widget.store.saveCookingSessionIfCurrent(
-          _session('cooking'),
-          expectedSessionId: expectedId,
-        );
+        try {
+          await widget.store.saveCookingSessionIfCurrent(
+            _session('cooking'),
+            expectedSessionId: expectedId,
+          );
+        } catch (_) {
+          _sessionRecipe = prevRecipe;
+          _sessionId = prevId;
+          _step = prevStep;
+          rethrow;
+        }
       }
       if (mounted) {
         setState(() {
@@ -305,20 +347,25 @@ class _RecipeScreenState extends State<RecipeScreen> {
   }
 
   Future<void> _readStep() async {
+    if (_startingTts) return;
+    _startingTts = true;
     try {
       await _tts.stop();
+      if (!mounted) return;
       final available = await _tts.isLanguageAvailable('ko-KR');
+      if (!mounted) return;
       if (available != true && available != 1) {
-        if (mounted) {
-          setState(
-            () => _error = '한국어 음성 엔진을 사용할 수 없어요. 화면의 단계 안내로 계속 진행할 수 있습니다.',
-          );
-        }
+        setState(
+          () => _error = '한국어 음성 엔진을 사용할 수 없어요. 화면의 단계 안내로 계속 진행할 수 있습니다.',
+        );
         return;
       }
       await _tts.setLanguage('ko-KR');
       await _tts.setSpeechRate(0.45);
       _tts.setCompletionHandler(() {
+        if (mounted) setState(() => _speaking = false);
+      });
+      _tts.setCancelHandler(() {
         if (mounted) setState(() => _speaking = false);
       });
       _tts.setErrorHandler((_) {
@@ -329,7 +376,8 @@ class _RecipeScreenState extends State<RecipeScreen> {
           });
         }
       });
-      if (mounted) setState(() => _speaking = true);
+      if (!mounted) return;
+      setState(() => _speaking = true);
       await _tts.speak('${_step + 1}단계. ${recipe.steps[_step]}');
     } catch (_) {
       if (mounted) {
@@ -338,6 +386,8 @@ class _RecipeScreenState extends State<RecipeScreen> {
           _error = '음성 안내를 사용할 수 없어요. 화면 안내로 계속 진행해주세요.';
         });
       }
+    } finally {
+      _startingTts = false;
     }
   }
 
@@ -370,7 +420,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     await _run(() async {
       final shopping = ShoppingStore(inventory: widget.store);
       try {
@@ -394,17 +444,30 @@ class _RecipeScreenState extends State<RecipeScreen> {
     final previousControllers = _amounts.values.toList();
     _amounts.clear();
     _usageRevisions.clear();
+    final allocations = <String, double>{};
     for (final i in recipe.ingredients) {
       double remaining = i.optional ? 0 : i.quantity ?? 0;
       for (final b in _batches(i)) {
+        final already = allocations[b.id] ?? 0.0;
+        final freeQty = remainingQuantity(b.quantity, already);
         final need = _convert(remaining, i.unit, b.unit);
-        final allocated = need == null || !b.isAvailableForUse
+        final allocated = need == null || !b.isAvailableForUse || freeQty <= 0
             ? 0.0
-            : need.clamp(0, b.quantity).toDouble();
-        _amounts[b.id] = TextEditingController(text: formatQuantity(allocated));
+            : need.clamp(0, freeQty).toDouble();
+        allocations[b.id] = addQuantities(already, allocated);
         _usageRevisions[b.id] = b.revision;
-        if (need != null) remaining -= _convert(allocated, b.unit, i.unit)!;
+        if (need != null && allocated > 0) {
+          remaining = remainingQuantity(
+            remaining,
+            _convert(allocated, b.unit, i.unit)!,
+          );
+        }
       }
+    }
+    for (final entry in allocations.entries) {
+      _amounts[entry.key] = TextEditingController(
+        text: formatQuantity(entry.value),
+      );
     }
     setState(() => _mode = 'usage');
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -487,7 +550,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
         ],
       ),
     );
-    if (yes == true) {
+    if (yes == true && mounted) {
       await _run(() async {
         await _save('ended');
         if (mounted) _returnToDetail();
@@ -740,7 +803,9 @@ class _RecipeScreenState extends State<RecipeScreen> {
                           builder: (context) {
                             final avail = _availability(recipe.ingredients[idx]);
                             final missing =
-                                avail.contains('없') || avail.contains('지나');
+                                avail.contains('없') ||
+                                avail.contains('지난') ||
+                                avail.contains('지나');
                             final ok = avail.contains('충족');
                             return Container(
                               padding: const EdgeInsets.symmetric(
@@ -1057,8 +1122,26 @@ class _RecipeScreenState extends State<RecipeScreen> {
                   onChanged: (_) => setState(() {}),
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  '반영 후 ${formatQuantity(b.quantity - (double.tryParse(_amounts[b.id]?.text ?? '') ?? 0))}${b.unit}',
+                Builder(
+                  builder: (_) {
+                    final text = _amounts[b.id]?.text.trim() ?? '';
+                    final used = text.isEmpty ? 0.0 : double.tryParse(text);
+                    // NaN·Infinity·음수·초과값은 미리보기 계산에 넣지 않음(BigInt 파싱 오류 방지)
+                    if (used == null ||
+                        !used.isFinite ||
+                        used < 0 ||
+                        used > b.quantity) {
+                      return Text(
+                        '사용량을 0~${formatQuantity(b.quantity)}${b.unit} 사이로 입력해주세요',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      );
+                    }
+                    return Text(
+                      '반영 후 ${formatQuantity(remainingQuantity(b.quantity, used))}${b.unit}',
+                    );
+                  },
                 ),
               ],
             ),

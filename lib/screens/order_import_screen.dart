@@ -96,7 +96,11 @@ OrderPreview parseOrderJson(String raw, {String source = '직접 붙여넣기'})
       j['items'] is! List) {
     throw const FormatException('orderId와 items 목록이 필요합니다.');
   }
-  final status = j['status'] as String? ?? 'ordered';
+  final rawStatus = j['status'];
+  if (rawStatus != null && rawStatus is! String) {
+    throw const FormatException('지원하지 않는 배송 상태입니다.');
+  }
+  final status = (rawStatus as String?) ?? 'ordered';
   if (!orderStatuses.containsKey(status)) {
     throw const FormatException('지원하지 않는 배송 상태입니다.');
   }
@@ -162,7 +166,7 @@ double admittedOrderQuantity(
       if (batch.unit != line.unit) {
         throw StateError('이전에 승인한 단위와 달라요. 단위를 ${batch.unit}로 확인해주세요.');
       }
-      total += batch.quantity;
+      total = addQuantities(total, batch.quantity);
     }
   }
   return total;
@@ -189,7 +193,8 @@ List<InventoryBatch> buildOrderAdmission(
       throw ArgumentError('받은 수량이 주문 수량보다 많아요. 후보를 수정해주세요.');
     }
     final previous = admittedOrderQuantity(order, line, history);
-    final delta = line.received! - previous;
+    // 0.1+0.7 같은 이진 소수 오차로 가짜 추가 입고가 생기지 않게 십진 계산
+    final delta = remainingQuantity(line.received!, previous);
     if (delta <= 0) continue;
     final key = 'order:${order.id}:${line.id}';
     final targetId = '$key:${line.received}';
@@ -235,7 +240,7 @@ class OrderImportScreen extends StatefulWidget {
 class _OrderImportScreenState extends State<OrderImportScreen> {
   late final bool screenDemo = widget.store.isDemo;
   List<OrderPreview> pending = [];
-  bool busy = false, physicallyReceived = false;
+  bool busy = true, physicallyReceived = false;
   String? error;
   OrderPreview? selected;
   String get key => 'order_candidates_${screenDemo ? 'demo' : 'real'}';
@@ -278,6 +283,29 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
       }
     } catch (e) {
       if (mounted) setState(() => error = '대기 후보를 읽지 못했어요: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _saveMutation(VoidCallback mutate) async {
+    if (busy) return;
+    setState(() {
+      mutate();
+      error = null;
+    });
+    try {
+      await persist();
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => error = e
+              .toString()
+              .replaceFirst('Bad state: ', '')
+              .replaceFirst('FormatException: ', ''),
+        );
+      }
+      await load();
     }
   }
 
@@ -293,6 +321,7 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
   }
 
   Future<void> import(String raw, String source) async {
+    if (!mounted) return;
     try {
       checkMode();
       final order = parseOrderJson(raw, source: source);
@@ -305,7 +334,13 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
       });
       await persist();
     } catch (e) {
-      if (mounted) setState(() => error = '후보를 만들지 못했어요: $e');
+      if (mounted) {
+        setState(
+          () => error =
+              '후보를 만들지 못했어요: ${e.toString().replaceFirst('FormatException: ', '').replaceFirst('Bad state: ', '')}',
+        );
+      }
+      await load();
     }
   }
 
@@ -372,13 +407,10 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
                       tooltip: '후보 삭제',
                       onPressed: busy
                           ? null
-                          : () async {
-                              setState(() {
+                          : () => _saveMutation(() {
                                 pending.remove(o);
                                 if (identical(selected, o)) selected = null;
-                              });
-                              await persist();
-                            },
+                              }),
                       icon: const Icon(Icons.close),
                     ),
                   ),
@@ -401,13 +433,10 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
                       .toList(),
                   onChanged: busy
                       ? null
-                      : (v) async {
-                          setState(() {
+                      : (v) => _saveMutation(() {
                             selected!.status = v!;
                             physicallyReceived = false;
-                          });
-                          await persist();
-                        },
+                          }),
                 ),
                 const InfoBox(
                   '부분 배송은 지금까지 실제 받은 누적 수량을 입력하세요. 이전에 승인한 수량을 제외하고 새로 받은 양만 입고합니다. 취소·반품 항목은 제외합니다.',
@@ -433,10 +462,9 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
                                 value: line.selected && !line.cancelled,
                                 onChanged: busy || line.cancelled
                                     ? null
-                                    : (v) async {
-                                        setState(() => line.selected = v!);
-                                        await persist();
-                                      },
+                                    : (v) => _saveMutation(
+                                          () => line.selected = v!,
+                                        ),
                               ),
                               Expanded(
                                 child: Text(
@@ -493,7 +521,7 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
   );
   Future<void> paste() async {
     final c = TextEditingController();
-    final raw = await showDialog<String>(
+    final route = DialogRoute<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('주문 JSON 붙여넣기'),
@@ -526,8 +554,10 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
         ],
       ),
     );
-    if (raw != null) await import(raw, '직접 붙여넣기');
-    c.clear();
+    final raw = await Navigator.of(context).push(route);
+    await route.completed;
+    c.dispose();
+    if (raw != null && mounted) await import(raw, '직접 붙여넣기');
   }
 
   Future<void> edit(OrderLine line) async {
@@ -536,7 +566,7 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
         received = TextEditingController(text: line.received?.toString() ?? '');
     var unit = line.unit;
     final form = GlobalKey<FormState>();
-    final ok = await showDialog<bool>(
+    final route = DialogRoute<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('주문 후보 수정'),
@@ -558,6 +588,13 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
+                  validator: (v) {
+                    if (v == null || v.trim().isEmpty) return null;
+                    final n = double.tryParse(v.trim());
+                    return n == null || !n.isFinite || n <= 0
+                        ? '주문 수량은 비워두거나 0보다 큰 숫자로 입력해주세요.'
+                        : null;
+                  },
                 ),
                 TextFormField(
                   controller: received,
@@ -575,7 +612,7 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
                 DropdownButtonFormField<String>(
                   initialValue: unit,
                   isExpanded: true,
-                  items: {'개', '팩', 'g', 'kg', 'ml', 'L', unit}
+                  items: {'개', '팩', '봉', '병', '캔', 'g', 'kg', 'ml', 'L', unit}
                       .map((u) => DropdownMenuItem(value: u, child: Text(u)))
                       .toList(),
                   onChanged: (v) => unit = v!,
@@ -598,15 +635,24 @@ class _OrderImportScreenState extends State<OrderImportScreen> {
         ],
       ),
     );
-    if (ok == true) {
-      setState(() {
-        line.name = name.text.trim();
-        line.ordered = double.tryParse(qty.text);
-        line.received = double.parse(received.text);
+    final ok = await Navigator.of(context).push(route);
+    final nextName = name.text.trim();
+    final nextQty = qty.text.trim().isEmpty
+        ? null
+        : double.tryParse(qty.text.trim());
+    final nextReceived = double.tryParse(received.text.trim());
+    await route.completed;
+    name.dispose();
+    qty.dispose();
+    received.dispose();
+    if (ok == true && nextReceived != null && mounted) {
+      await _saveMutation(() {
+        line.name = nextName;
+        line.ordered = nextQty;
+        line.received = nextReceived;
         line.unit = unit;
         physicallyReceived = false;
       });
-      await persist();
     }
   }
 

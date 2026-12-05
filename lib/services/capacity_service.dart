@@ -14,7 +14,8 @@ class BoxDimensions {
   final double widthCm, heightCm, depthCm;
   bool get valid =>
       [widthCm, heightCm, depthCm].every((n) => n.isFinite && n > 0) &&
-      litres.isFinite;
+      litres.isFinite &&
+      litres > 0;
   double get litres => widthCm * heightCm * depthCm / 1000;
   Map<String, dynamic> toJson() => {
     'widthCm': widthCm,
@@ -36,6 +37,8 @@ class PackageMeasurement {
     required this.quantityAtMeasurement,
     required this.unitAtMeasurement,
     required this.source,
+    this.quantityModeAtMeasurement,
+    this.stockLevelAtMeasurement,
   });
   final String batchId;
   final BoxDimensions box;
@@ -43,12 +46,18 @@ class PackageMeasurement {
   final double quantityAtMeasurement;
   final String unitAtMeasurement;
   final String source;
+  final QuantityMode? quantityModeAtMeasurement;
+  final StockLevel? stockLevelAtMeasurement;
   double get litres => box.litres * packages;
-  bool get valid => box.valid && packages > 0 && litres.isFinite;
+  bool get valid => box.valid && packages > 0 && litres.isFinite && litres > 0;
   bool matches(InventoryBatch b) =>
       b.id == batchId &&
       b.quantity == quantityAtMeasurement &&
-      b.unit == unitAtMeasurement;
+      b.unit == unitAtMeasurement &&
+      (quantityModeAtMeasurement == null ||
+          b.quantityMode == quantityModeAtMeasurement) &&
+      (stockLevelAtMeasurement == null ||
+          b.stockLevel == stockLevelAtMeasurement);
   Map<String, dynamic> toJson() => {
     'batchId': batchId,
     'box': box.toJson(),
@@ -56,6 +65,10 @@ class PackageMeasurement {
     'quantityAtMeasurement': quantityAtMeasurement,
     'unitAtMeasurement': unitAtMeasurement,
     'source': source,
+    if (quantityModeAtMeasurement != null)
+      'quantityModeAtMeasurement': quantityModeAtMeasurement!.name,
+    if (stockLevelAtMeasurement != null)
+      'stockLevelAtMeasurement': stockLevelAtMeasurement!.name,
   };
   factory PackageMeasurement.fromJson(Map<String, dynamic> j) =>
       PackageMeasurement(
@@ -65,6 +78,12 @@ class PackageMeasurement {
         quantityAtMeasurement: (j['quantityAtMeasurement'] as num).toDouble(),
         unitAtMeasurement: j['unitAtMeasurement'] as String,
         source: j['source'] as String,
+        quantityModeAtMeasurement: QuantityMode.values
+            .where((m) => m.name == j['quantityModeAtMeasurement'])
+            .firstOrNull,
+        stockLevelAtMeasurement: StockLevel.values
+            .where((s) => s.name == j['stockLevelAtMeasurement'])
+            .firstOrNull,
       );
 }
 

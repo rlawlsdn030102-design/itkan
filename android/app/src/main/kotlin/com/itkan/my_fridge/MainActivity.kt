@@ -108,7 +108,17 @@ object Reminders {
         }
     }
 
+    fun ensureChannel(c: Context) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val manager = c.getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(channel, "소비기한 알림", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+        }
+    }
+
     fun replace(c: Context, rows: JSONArray) {
+        if (rows.length() > 0) ensureChannel(c)
         val prefs = c.getSharedPreferences("reminders", Context.MODE_PRIVATE)
         val alarms = c.getSystemService(AlarmManager::class.java)
         val old = JSONArray(prefs.getString("schedule", "[]"))
@@ -151,7 +161,7 @@ object Reminders {
     fun show(c: Context, id: Int, title: String, body: String, mode: String? = null): Boolean {
         if (!allowed(c)) return false
         val manager = c.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(channel, "소비기한 알림", NotificationManager.IMPORTANCE_DEFAULT))
+        ensureChannel(c)
         val launch = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, channel) else Notification.Builder(c)
         manager.notify(mode, id, builder.setSmallIcon(android.R.drawable.ic_menu_my_calendar).setContentTitle(title).setContentText(body).setStyle(Notification.BigTextStyle().bigText(body)).setContentIntent(launch).setAutoCancel(true).build())
@@ -167,5 +177,11 @@ class ExpiryReceiver : BroadcastReceiver() {
     }
 }
 class ReminderBootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) { if (intent.action == Intent.ACTION_BOOT_COMPLETED) Reminders.restore(context) }
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        ) {
+            Reminders.restore(context)
+        }
+    }
 }

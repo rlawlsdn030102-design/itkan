@@ -43,12 +43,19 @@ class IngredientPhotoService {
   /// Resize large photos in memory to retain the 1600-pixel ingredient image
   /// limit without making a second, untracked gallery cache file.
   Future<String> importPickedFile(File source) async {
+    if (await source.length() > 50 * 1024 * 1024) {
+      throw const FormatException('사진 용량이 너무 커요. 더 작은 사진을 선택해주세요.');
+    }
     final buffer = await ui.ImmutableBuffer.fromFilePath(source.path);
     ui.ImageDescriptor? descriptor;
     ui.Codec? codec;
     ui.Image? image;
     try {
-      descriptor = await ui.ImageDescriptor.encoded(buffer);
+      try {
+        descriptor = await ui.ImageDescriptor.encoded(buffer);
+      } catch (_) {
+        throw const FormatException('지원하는 사진 파일을 선택해주세요.');
+      }
       final longest = max(descriptor.width, descriptor.height);
       if (longest <= 1600 && buffer.length <= 15 * 1024 * 1024) {
         try {
@@ -65,10 +72,14 @@ class IngredientPhotoService {
       image = (await codec.getNextFrame()).image;
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
       if (bytes == null) throw const FormatException('사진을 읽지 못했어요.');
-      return await _writePhoto(
-        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-        'png',
+      final encoded = bytes.buffer.asUint8List(
+        bytes.offsetInBytes,
+        bytes.lengthInBytes,
       );
+      if (encoded.length > 15 * 1024 * 1024) {
+        throw const FormatException('사진은 15MB 이하로 선택해주세요.');
+      }
+      return await _writePhoto(encoded, 'png');
     } finally {
       image?.dispose();
       codec?.dispose();

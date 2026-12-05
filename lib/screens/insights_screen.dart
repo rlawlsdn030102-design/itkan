@@ -35,15 +35,15 @@ List<ConsumptionTotal> calculateConsumption(
       if (before.quantityMode != QuantityMode.measured) continue;
       final after = change.after.where((b) => b.id == before.id).firstOrNull;
       if (after == null || after.unit != before.unit) continue;
-      var amount = before.quantity - after.quantity;
+      var amount = remainingQuantity(before.quantity, after.quantity);
       if (amount <= 0) continue;
       var unit = before.unit;
       if (unit == 'kg') {
-        amount *= 1000;
+        amount = convertQuantity(amount, 'kg', 'g');
         unit = 'g';
       }
       if (unit == 'L') {
-        amount *= 1000;
+        amount = convertQuantity(amount, 'L', 'ml');
         unit = 'ml';
       }
       final key = '${before.name}|$unit';
@@ -52,10 +52,10 @@ List<ConsumptionTotal> calculateConsumption(
         () => ConsumptionTotal(before.name, unit),
       );
       if (change.action == 'discard') {
-        total.wasted += amount;
+        total.wasted = addQuantities(total.wasted, amount);
         eventGroups.add(key);
       } else {
-        total.consumed += amount;
+        total.consumed = addQuantities(total.consumed, amount);
       }
     }
     for (final key in eventGroups) {
@@ -113,7 +113,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
   void dispose() {
     _requestEpoch++;
     widget.store.removeListener(_invalidateAi);
-    _ai.dispose();
+    if (widget.aiService == null) _ai.dispose();
     super.dispose();
   }
 
@@ -199,7 +199,11 @@ class _InsightsScreenState extends State<InsightsScreen> {
     if (mounted) {
       setState(() {
         showSuggestions = p.getBool('insight_suggestions') ?? true;
-        frequency = p.getString('insight_frequency') ?? '매번 열 때';
+        final savedFreq = p.getString('insight_frequency');
+        frequency =
+            savedFreq == '하루 한 번 확인' || savedFreq == '매번 열 때'
+            ? savedFreq!
+            : '매번 열 때';
         dailyAllowed = p.getString('insight_last_shown') != todayKey;
       });
     }
@@ -305,7 +309,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
                           .where((f) => _advice!.evidenceIds.contains(f['id']))
                           .map(
                             (f) => Text(
-                              '${f['name']}: 사용 ${f['consumed']}${f['unit']}, 폐기 ${f['wasted']}${f['unit']} · ${f['wasteEvents']}회',
+                              '${f['name']}: 사용 ${formatQuantity((f['consumed'] as num).toDouble())}${f['unit']}, 폐기 ${formatQuantity((f['wasted'] as num).toDouble())}${f['unit']} · ${f['wasteEvents']}회',
                             ),
                           ),
                     ],
@@ -343,6 +347,7 @@ class _InsightsScreenState extends State<InsightsScreen> {
               subtitle: const Text('이 화면의 제안 카드 · 시스템 알림과 별도'),
             ),
             DropdownButtonFormField<String>(
+              key: ValueKey(frequency),
               initialValue: frequency,
               isExpanded: true,
               decoration: const InputDecoration(labelText: '확인 주기'),

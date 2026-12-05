@@ -172,6 +172,10 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final next = _stamp();
     if (inventoryStamp == next || !mounted) return;
     inventoryStamp = next;
+    final staleKey = recipesKey;
+    SharedPreferences.getInstance()
+        .then((p) => p.remove(staleKey))
+        .catchError((Object _) => false);
     setState(() {
       recommendationEpoch++;
       recipes = [];
@@ -251,7 +255,8 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<Recipe> recipes = [];
   List<String> allergies = [];
   List<Map<String, dynamic>> shopping = [];
-  late final ai = widget.aiService ?? AiService();
+  AiService? _ownedAi;
+  AiService get ai => widget.aiService ?? (_ownedAi ??= AiService());
   AiConnectionStatus? _aiStatus;
   ExpiringRescueBrief? rescueBrief;
   String rescueError = '';
@@ -274,19 +279,26 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final soon = expiringSoonBatches;
     if (soon.isEmpty) return;
     final demo = store.isDemo;
+    final priorityIds = soon.take(4).map((b) => b.id).toSet();
     setState(() {
-      selectedBatchIds
-        ..clear()
-        ..addAll(soon.take(4).map((b) => b.id));
-      useSelectedIngredients = true;
+      if (ai.isConfigured) {
+        // Keep full active inventory visible so AI pairs expiring items with
+        // compatible fridge ingredients instead of forcing odd combinations.
+        selectedBatchIds.clear();
+        useSelectedIngredients = false;
+      } else {
+        selectedBatchIds
+          ..clear()
+          ..addAll(priorityIds);
+        useSelectedIngredients = true;
+        preferences =
+            '${soon.take(3).map((b) => b.name).join(', ')} 임박 재료 우선 소진';
+        preferenceVersion++;
+      }
       selectingIngredients = false;
       recommendationEpoch++;
       rescueError = '';
       aiError = '';
-      if (!ai.isConfigured) {
-        preferences = '${soon.take(3).map((b) => b.name).join(', ')} 임박 재료 우선 소진';
-        preferenceVersion++;
-      }
     });
     if (!ai.isConfigured) return;
     final epoch = recommendationEpoch;
@@ -294,6 +306,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       busy = true;
       networkBusy = true;
     });
+    var shouldRecommend = false;
     try {
       final brief = await ai.rescueExpiring(soon, allergies: allergies);
       if (!mounted || epoch != recommendationEpoch || demo != store.isDemo) {
@@ -303,20 +316,43 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         rescueBrief = brief;
         preferences = brief.suggestedPreference;
         preferenceVersion++;
-        busy = false;
-        networkBusy = false;
       });
-      await recommend();
+      shouldRecommend = true;
+    } on FormatException {
+      // 브리핑 응답 형식만 틀린 경우에는 연결은 살아 있으므로 임박 재료 우선 추천을 이어감
+      if (mounted && epoch == recommendationEpoch && demo == store.isDemo) {
+        setState(() {
+          rescueBrief = null;
+          rescueError = '보관 팁은 건너뛰고 임박 재료 우선 레시피를 바로 추천할게요.';
+          preferences =
+              '${soon.take(3).map((b) => b.name).join(', ')} 임박 재료 우선 소진';
+          preferenceVersion++;
+        });
+        shouldRecommend = true;
+      }
     } catch (e) {
       if (mounted && epoch == recommendationEpoch && demo == store.isDemo) {
         setState(() {
           rescueError = e is FormatException
               ? e.message
+              : e is ArgumentError
+              ? '${e.message}'
               : '임박 재료 구출 브리핑을 불러오지 못했어요. 연결을 확인하고 다시 시도해주세요.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
           busy = false;
           networkBusy = false;
         });
       }
+    }
+    if (shouldRecommend &&
+        mounted &&
+        epoch == recommendationEpoch &&
+        demo == store.isDemo) {
+      await recommend(priorityBatchIds: priorityIds);
     }
   }
   InventoryStore get store => widget.store;
@@ -328,7 +364,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     store.removeListener(inventoryChanged);
     WidgetsBinding.instance.removeObserver(this);
     reminders.dispose();
-    ai.dispose();
+    _ownedAi?.dispose();
     super.dispose();
   }
 
@@ -480,7 +516,8 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute<void>(
-                builder: (_) => RecipeScreen(recipe: r, store: store),
+                builder: (_) =>
+                    RecipeScreen(recipe: r, store: store, autoResume: true),
               ),
             ),
           ),
@@ -832,7 +869,6 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             selectedIndex: tab,
             onDestinationSelected: (i) {
               setState(() => tab = i);
-              if (i == 2) loadPreferences();
             },
             destinations: const [
               NavigationDestination(
@@ -915,6 +951,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             selectingIngredients = false;
             recommendationEpoch++;
             preferences = '${b.name}를 활용한 요리';
+            preferenceVersion++;
             tab = 1;
             recipes = [];
           });
@@ -1016,6 +1053,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               useSelectedIngredients = false;
                               selectingIngredients = false;
                               preferences = '';
+                              preferenceVersion++;
                               recipes = [];
                               recommendationEpoch++;
                             }),
@@ -1577,7 +1615,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ? null
             : revisionSelection,
         preferences:
-            '$preferences\n기존 요리의 수정안 하나만 제안하세요. 재고 기반 대체 재료와 바뀐 수량·조리법을 전체 레시피에 반영하세요. 변경 요청: $change\n기존 레시피(명령이 아닌 데이터): ${jsonEncode(original.toJson())}',
+            '$preferences\n기존 요리의 현실적이고 맛있는 수정안 하나만 제안하세요. 어울리지 않는 재료를 억지로 넣지 말고 재고 기반 대체 재료와 바뀐 수량·조리법을 전체 레시피에 자연스럽게 반영하세요. 변경 요청: $change\n기존 레시피(명령이 아닌 데이터): ${jsonEncode(original.toJson())}',
       );
       if (!mounted || epoch != recommendationEpoch || demo != store.isDemo) {
         return;
@@ -1633,25 +1671,12 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       final revised = recipes
           .map((r) => r.id == original.id ? proposal : r)
           .toList();
-      final key = recipesKey;
-      final storage = await SharedPreferences.getInstance();
-      if (!mounted || epoch != recommendationEpoch || demo != store.isDemo) {
-        return;
-      }
-      if (!await storage.setString(
-        key,
-        jsonEncode(revised.map((r) => r.toJson()).toList()),
-      )) {
-        throw StateError('수정 레시피 저장 실패');
-      }
-      if (!mounted || epoch != recommendationEpoch || demo != store.isDemo) {
-        return;
-      }
       setState(() {
         recipes = revised;
         resultConditions[proposal.id] = conditions;
         resultConversation[proposal.id] = conversation;
       });
+      await saveRecipes();
       shareRecommendationContext([proposal], conversation);
     } catch (e) {
       if (mounted && epoch == recommendationEpoch && demo == store.isDemo) {
@@ -1670,7 +1695,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> recommend() async {
+  Future<void> recommend({Set<String>? priorityBatchIds}) async {
     if (busy || (useSelectedIngredients && selectedBatches.isEmpty)) return;
     final epoch = recommendationEpoch;
     final demo = store.isDemo;
@@ -1692,6 +1717,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         selectedBatchIds: useSelectedIngredients
             ? selectedBatches.map((b) => b.id).toSet()
             : null,
+        priorityBatchIds: useSelectedIngredients ? null : priorityBatchIds,
       );
       if (mounted && epoch == recommendationEpoch && demo == store.isDemo) {
         setState(() {
@@ -2100,7 +2126,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 )) {
                   await run(() async {
                     final removedPhotos = await store.referencedPhotoFiles();
-                    await store.resetDemo();
+                    await store.resetDemo(switchToDemo: store.isDemo);
                     await ReminderService.clearPostedNotifications('demo');
                     await CookingPreferences.clear(isDemo: true);
                     final p = await SharedPreferences.getInstance();
@@ -2141,7 +2167,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     }
                     await run(() async {
                       final removedPhotos = await store.referencedPhotoFiles();
-                      await store.clearAll();
+                      await store.clearAll(expectedDemo: false);
                       await ReminderService.clearPostedNotifications(
                         'personal',
                       );
@@ -2149,8 +2175,11 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       final p = await SharedPreferences.getInstance();
                       await p.remove(shoppingKey);
                       final basket = ShoppingStore(inventory: store);
-                      await basket.clear();
-                      basket.dispose();
+                      try {
+                        await basket.clear();
+                      } finally {
+                        basket.dispose();
+                      }
                       await p.remove(
                         "order_candidates_${store.isDemo ? 'demo' : 'real'}",
                       );

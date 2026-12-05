@@ -104,35 +104,59 @@ if not isinstance(token, str) or not re.fullmatch(r'[0-9a-f]{64}', token):
 client['AI_PROXY_TOKEN'] = token
 
 try:
-    try:
-        status, body = request('GET', '/health')
-    except ConnectionRefusedError:
-        process = subprocess.Popen([sys.argv[1], str(proxy)], stdin=subprocess.DEVNULL,
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   start_new_session=True)
+    local_cfg = json.loads((root / 'config/ai.local.json').read_text(encoding='utf-8-sig'))
+    expected_model = local_cfg.get('AI_MODEL') if isinstance(local_cfg, dict) else None
+
+    def start_proxy():
+        log_file = (cache / 'itkan-ai-proxy.log').open('ab')
+        try:
+            process = subprocess.Popen([sys.argv[1], str(proxy)], stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=log_file,
+                                       start_new_session=True)
+        finally:
+            log_file.close()
         for _ in range(30):
             time.sleep(0.1)
             if process.poll() is not None:
                 sys.exit('The local AI proxy could not start. Check its host configuration and port 8787.')
             try:
-                status, body = request('GET', '/health')
-                break
-            except ConnectionRefusedError:
+                return request('GET', '/health')
+            except (ConnectionRefusedError, ConnectionResetError, TimeoutError, http.client.HTTPException):
                 continue
-        else:
-            process.terminate()
-            sys.exit('The local AI proxy did not become ready.')
+        process.terminate()
+        sys.exit('The local AI proxy did not become ready.')
+
+    def owned_proxy_pid():
+        pids = subprocess.check_output(['/usr/sbin/lsof', '-nP', '-t', '-iTCP:8787', '-sTCP:LISTEN'], text=True).split()
+        if len(pids) != 1:
+            sys.exit('Could not identify the listener on port 8787.')
+        cwd = subprocess.check_output(['/usr/sbin/lsof', '-a', '-p', pids[0], '-d', 'cwd', '-Fn'], text=True).splitlines()
+        command = subprocess.check_output(['/bin/ps', '-p', pids[0], '-o', 'command='], text=True).strip()
+        if 'n' + str(root) not in cwd or not command.endswith((' ' + str(proxy), ' tool/local_ai_proxy.mjs')):
+            sys.exit('Another project is using port 8787.')
+        return int(pids[0])
+
+    try:
+        status, body = request('GET', '/health')
+    except (ConnectionRefusedError, ConnectionResetError, TimeoutError):
+        status, body = start_proxy()
     health = json.loads(body)
     if status != 200 or health.get('service') != 'my-fridge-local-ai-proxy' or health.get('ready') is not True or health.get('clientAuthentication') != 'local_token':
         sys.exit('Port 8787 is in use by an incompatible service.')
-    # Verify the listener belongs to this checkout before sending its local token.
-    pids = subprocess.check_output(['/usr/sbin/lsof', '-nP', '-t', '-iTCP:8787', '-sTCP:LISTEN'], text=True).split()
-    if len(pids) != 1:
-        sys.exit('Could not identify the listener on port 8787.')
-    cwd = subprocess.check_output(['/usr/sbin/lsof', '-a', '-p', pids[0], '-d', 'cwd', '-Fn'], text=True).splitlines()
-    command = subprocess.check_output(['/bin/ps', '-p', pids[0], '-o', 'command='], text=True).strip()
-    if 'n' + str(root) not in cwd or not command.endswith((' ' + str(proxy), ' tool/local_ai_proxy.mjs')):
-        sys.exit('Another project is using port 8787.')
+    pid = owned_proxy_pid()
+    remaining = (health.get('limits') or {}).get('remaining')
+    running_model = health.get('model')
+    if (isinstance(remaining, (int, float)) and remaining <= 0) or (expected_model and running_model != expected_model):
+        os.kill(pid, 15)
+        for _ in range(20):
+            time.sleep(0.1)
+            try:
+                request('GET', '/health')
+            except (ConnectionRefusedError, ConnectionResetError, TimeoutError, http.client.HTTPException):
+                break
+        status, body = start_proxy()
+        health = json.loads(body)
+        owned_proxy_pid()
     # The server rejects this media type before doing any provider work.
     status, _ = request('POST', '/ai', body=b'', headers={'X-Itkan-Client': token, 'Content-Type': 'text/plain'})
     if status != 415:

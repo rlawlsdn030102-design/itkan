@@ -29,7 +29,12 @@ class _CapacityScreenState extends State<CapacityScreen> {
   Future<void> _load() async {
     try {
       final d = await _service.load(demo: _demo);
-      if (mounted) setState(() => _data = d);
+      if (mounted) {
+        setState(() {
+          _data = d;
+          _error = null;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _error = '저장된 용량 정보를 읽지 못했어요. 기존 정보는 지우지 않았습니다.');

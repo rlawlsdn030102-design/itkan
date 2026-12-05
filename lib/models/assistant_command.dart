@@ -151,26 +151,42 @@ class AssistantCommand {
             quantity > 1000000)) {
       throw const FormatException('수량이 유효한 범위가 아니에요.');
     }
+    int? wholeInt(Object? raw) {
+      if (raw is int) return raw;
+      if (raw is num && raw.isFinite && raw == raw.truncateToDouble()) {
+        return raw.toInt();
+      }
+      return null;
+    }
+
     int bounded(String key, int fallback, int max) {
-      final n = json[key] ?? fallback;
-      if (n is! int || n < 1 || n > max) {
+      final raw = json[key];
+      if (raw == null) return fallback;
+      final n = wholeInt(raw);
+      if (n == null || n < 1 || n > max) {
         throw FormatException('$key 범위를 확인해주세요.');
       }
       return n;
     }
 
-    final storageName = optionalString('storage');
+    final rawStorageName = optionalString('storage');
+    final storageName = rawStorageName == null || rawStorageName.isEmpty
+        ? null
+        : rawStorageName;
     final storage = StorageType.values
         .where((s) => s.name == storageName)
         .firstOrNull;
     if (storageName != null && storage == null) {
       throw const FormatException('보관 위치를 확인해주세요.');
     }
-    final unit = optionalString('unit');
-    if (unit != null && !{'개', '팩', 'g', 'kg', 'ml', 'L'}.contains(unit)) {
+    final rawUnit = optionalString('unit');
+    final unit = rawUnit == null || rawUnit.isEmpty ? null : rawUnit;
+    if (unit != null &&
+        !{'개', '팩', '봉', '병', '캔', 'g', 'kg', 'ml', 'L'}.contains(unit)) {
       throw const FormatException('수량 단위를 확인해주세요.');
     }
-    final index = json['recipeIndex'];
+    final rawIndex = json['recipeIndex'];
+    final index = rawIndex == null ? null : wholeInt(rawIndex);
     final ids = json['batchIds'] ?? <String>[];
     if (ids is! List ||
         ids.length > 1000 ||
@@ -191,20 +207,21 @@ class AssistantCommand {
     if (refine is! bool) {
       throw const FormatException('추천 조건 수정 여부를 확인해주세요.');
     }
-    if (index != null && (index is! int || index < 1 || index > 10)) {
+    if (rawIndex != null && (index == null || index < 1 || index > 10)) {
       throw const FormatException('레시피 번호를 확인해주세요.');
     }
+    final rawBatchId = optionalString('batchId');
     return AssistantCommand(
       intent: intent,
       item: optionalString('item') ?? '',
-      batchId: optionalString('batchId'),
+      batchId: rawBatchId == null || rawBatchId.isEmpty ? null : rawBatchId,
       quantity: (quantity as num?)?.toDouble(),
       unit: unit,
       storage: storage,
       days: bounded('days', 7, 365),
       servings: bounded('servings', 1, 20),
       maxMinutes: bounded('maxMinutes', 30, 600),
-      recipeIndex: index as int?,
+      recipeIndex: index,
       question: optionalString('question') ?? '',
       batchIds: List<String>.unmodifiable(
         ids.cast<String>().map((id) => id.trim()).toSet(),
@@ -215,7 +232,10 @@ class AssistantCommand {
       ),
       equipment: optionalString('equipment') ?? '',
       refineRecommendation: refine,
-      suppliedFields: Set<String>.unmodifiable(json.keys),
+      suppliedFields: Set<String>.unmodifiable({
+        for (final entry in json.entries)
+          if (entry.value != null) entry.key,
+      }),
     );
   }
 }

@@ -106,11 +106,12 @@ class InventoryBatch {
   int? daysRemaining([DateTime? now]) {
     if (expiryStatus == ExpiryStatus.unknown || expiryDate == null) return null;
     final today = now ?? DateTime.now();
+    final local = expiryDate!.toLocal();
     // UTC calendar dates avoid daylight-saving changes in elapsed hours.
     return DateTime.utc(
-      expiryDate!.year,
-      expiryDate!.month,
-      expiryDate!.day,
+      local.year,
+      local.month,
+      local.day,
     ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
   }
 
@@ -334,6 +335,19 @@ String formatQuantity(double value) {
   return negative ? '-$decimal' : decimal;
 }
 
+/// Add decimal quantities without introducing binary floating-point residue.
+double addQuantities(double first, double second) {
+  final a = formatQuantity(first).split('.');
+  final b = formatQuantity(second).split('.');
+  final af = a.length == 2 ? a[1] : '';
+  final bf = b.length == 2 ? b[1] : '';
+  final scale = af.length > bf.length ? af.length : bf.length;
+  final sum =
+      BigInt.parse(a.first + af.padRight(scale, '0')) +
+      BigInt.parse(b.first + bf.padRight(scale, '0'));
+  return double.parse('${sum}e-$scale');
+}
+
 /// Subtract the entered decimal quantities without introducing binary rounding
 /// residue in inventory (e.g. 0.3 - 0.1) or rounding small servings to zero.
 double remainingQuantity(double available, double used) {
@@ -348,17 +362,26 @@ double remainingQuantity(double available, double used) {
   return double.parse('${difference}e-$scale');
 }
 
+double _scaleDecimalByPowerOfTen(double value, int power) {
+  if (value == 0 || power == 0) return value;
+  final parts = formatQuantity(value).split('.');
+  final frac = parts.length == 2 ? parts[1] : '';
+  final digits = parts.first + frac;
+  final exponent = power - frac.length;
+  return double.parse('${digits}e$exponent');
+}
+
 /// No package, count, mass or volume cross-conversion without product evidence.
 double convertQuantity(double quantity, String from, String to) {
   if (!quantity.isFinite || quantity < 0) {
     throw ArgumentError('유효한 수량을 입력해주세요.');
   }
   if (from == to) return quantity;
-  const mass = {'g': 1.0, 'kg': 1000.0};
-  const volume = {'ml': 1.0, 'L': 1000.0};
-  for (final factors in [mass, volume]) {
-    if (factors.containsKey(from) && factors.containsKey(to)) {
-      return quantity * factors[from]! / factors[to]!;
+  const massPow = {'g': 0, 'kg': 3};
+  const volumePow = {'ml': 0, 'L': 3};
+  for (final pows in [massPow, volumePow]) {
+    if (pows.containsKey(from) && pows.containsKey(to)) {
+      return _scaleDecimalByPowerOfTen(quantity, pows[from]! - pows[to]!);
     }
   }
   throw ArgumentError('$from → $to 환산 정보가 없어요. 사용할 수량과 단위를 직접 확인해주세요.');
@@ -366,11 +389,21 @@ double convertQuantity(double quantity, String from, String to) {
 
 /// Earliest dated batches first; unknown dates last, then oldest receipt.
 int compareBatchExpiry(InventoryBatch a, InventoryBatch b) {
-  final ad = a.expiryStatus == ExpiryStatus.unknown ? null : a.expiryDate;
-  final bd = b.expiryStatus == ExpiryStatus.unknown ? null : b.expiryDate;
+  final ad = a.expiryStatus == ExpiryStatus.unknown
+      ? null
+      : a.expiryDate?.toLocal();
+  final bd = b.expiryStatus == ExpiryStatus.unknown
+      ? null
+      : b.expiryDate?.toLocal();
   if (ad == null && bd != null) return 1;
   if (ad != null && bd == null) return -1;
-  final byDate = ad != null && bd != null ? ad.compareTo(bd) : 0;
+  final byDate = ad != null && bd != null
+      ? DateTime.utc(
+          ad.year,
+          ad.month,
+          ad.day,
+        ).compareTo(DateTime.utc(bd.year, bd.month, bd.day))
+      : 0;
   if (byDate != 0) return byDate;
   final byReceipt = a.createdAt.compareTo(b.createdAt);
   return byReceipt != 0 ? byReceipt : a.id.compareTo(b.id);

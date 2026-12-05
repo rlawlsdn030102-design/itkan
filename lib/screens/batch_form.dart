@@ -316,11 +316,14 @@ class _BatchFormState extends State<BatchForm> {
                         decoration: const InputDecoration(labelText: '수량'),
                         validator: (v) {
                           final n = double.tryParse(v ?? '');
+                          final mustBePositive =
+                              widget.initial == null ||
+                              widget.candidate != null;
                           return n == null ||
                                   !n.isFinite ||
                                   n < 0 ||
-                                  (widget.initial == null && n == 0)
-                              ? widget.initial == null
+                                  (mustBePositive && n == 0)
+                              ? mustBePositive
                                     ? '0보다 큰 수량을 입력하세요.'
                                     : '0 이상의 수량을 입력하세요.'
                               : null;
@@ -333,7 +336,18 @@ class _BatchFormState extends State<BatchForm> {
                         isExpanded: true,
                         initialValue: unit,
                         decoration: const InputDecoration(labelText: '단위'),
-                        items: {'개', '팩', 'g', 'kg', 'ml', 'L', unit}
+                        items: {
+                          '개',
+                          '팩',
+                          '봉',
+                          '병',
+                          '캔',
+                          'g',
+                          'kg',
+                          'ml',
+                          'L',
+                          unit,
+                        }
                             .map(
                               (u) => DropdownMenuItem(
                                 value: u,
@@ -426,7 +440,10 @@ class _BatchFormState extends State<BatchForm> {
               const SizedBox(height: 12),
               ExpansionTile(
                 key: const ValueKey('batch-extra-details'),
-                initiallyExpanded: widget.initial != null,
+                initiallyExpanded:
+                    widget.initial != null ||
+                    photoFile != null ||
+                    widget.restoration != null,
                 maintainState: true,
                 tilePadding: EdgeInsets.zero,
                 title: const Text('사진과 추가 정보'),

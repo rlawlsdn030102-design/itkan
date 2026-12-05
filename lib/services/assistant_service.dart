@@ -45,15 +45,31 @@ class AssistantService {
       !_shoppingDestination.hasMatch(text) &&
       _recipeShoppingCommand(text) == null &&
       !RegExp(
-        r'썼|쓰고|사용|소비|먹었|먹고|차감|폐기|버렸|버리고|옮겨|옮기|이동|추천|레시피',
+        r'썼|쓰고|써\s*줘|사용|소비|먹었|먹고|차감|폐기|버렸|버리고|옮겨|옮기|이동|추천|레시피|얼마나|언제|싶어|있어|남았|찾아|조회|임박|수정|변경|\?$',
       ).hasMatch(text) &&
-      RegExp(r'추가|등록|넣어').hasMatch(text) &&
-      (RegExp(r'\d+(?:\.\d+)?\s*(kg|ml|g|L|개|팩)').allMatches(text).length > 1 ||
+      RegExp(r'추가(?!하고\s*싶)|등록(?!하고\s*싶)|넣어(?!야)').hasMatch(text) &&
+      (RegExp(r'\d+(?:\.\d+)?\s*(kg|ml|g|L|개|팩|봉|병|캔)')
+                  .allMatches(text)
+                  .length >
+              1 ||
           RegExp(r',|그리고|하고').hasMatch(text));
 
   static final _clauseSplitter = RegExp(
-    r'\s*(?:그리고|하고요?|한\s*뒤에?|한\s*다음에?|,|(?<!\d)\.(?!\d)|[\r\n]+)\s*|\s+(?:다음에?|후에?|겸)\s+|(?<=[가-힣])이랑\s+|(?<=[가-힣]고)\s+',
+    r'\s*(?:그리고|하고요?|한\s*뒤에?|한\s*다음에?|,|(?<!\d)\.(?!\d)|[\r\n]+)\s*|\s+(?:다음에?|후에?|겸)\s+|(?<=[가-힣])이랑\s+|(?<=[가-힣](?:는데|으니까|면서|고서))\s+',
   );
+
+  static const Set<String> _nonVerbalGoWords = {
+    '냉장고',
+    '냉동고',
+    '망고',
+    '재고',
+    '표고',
+    '빼고',
+    '말고',
+    '창고',
+    '보고',
+    '사고',
+  };
 
   static const Set<AssistantIntent> _allowedPlanIntents = {
     AssistantIntent.consume,
@@ -72,11 +88,32 @@ class AssistantService {
   static List<String> _splitMultiStepClauses(String text) {
     final trimmed = text.trim().replaceAll(RegExp(r'[.!?]+$'), '');
     if (trimmed.isEmpty) return const [];
-    return trimmed
+    final firstPass = trimmed
         .split(_clauseSplitter)
         .map((c) => c.trim())
-        .where((c) => c.isNotEmpty)
-        .toList();
+        .where((c) => c.isNotEmpty);
+    final result = <String>[];
+    for (final chunk in firstPass) {
+      // Split on verbal '~고 ' while protecting nouns ending in '고' (망고, 냉장고, 재고, 빼고, 말고)
+      // and desiderative '~고 싶' (먹고 싶은데).
+      var start = 0;
+      for (final match in RegExp(r'([가-힣]+고)\s+').allMatches(chunk)) {
+        final token = match.group(1)!;
+        final after = chunk.substring(match.end);
+        if (_nonVerbalGoWords.contains(token) ||
+            token.endsWith('냉장고') ||
+            token.endsWith('냉동고') ||
+            after.startsWith('싶')) {
+          continue;
+        }
+        final part = chunk.substring(start, match.end).trim();
+        if (part.isNotEmpty) result.add(part);
+        start = match.end;
+      }
+      final tail = chunk.substring(start).trim();
+      if (tail.isNotEmpty) result.add(tail);
+    }
+    return result;
   }
 
   static String? _actionFamily(String clause) {
@@ -93,7 +130,10 @@ class AssistantService {
     if (RegExp(r'추천|요리|레시피|만들|뭐\s*먹').hasMatch(c)) {
       return 'recommend';
     }
-    if (RegExp(r'썼|쓰고|사용|소비|먹었|먹고|차감').hasMatch(c)) {
+    if (RegExp(r'먹고\s*싶').hasMatch(c)) {
+      return null;
+    }
+    if (RegExp(r'썼|쓰고|써\s*줘|사용|소비|먹었|먹고|차감').hasMatch(c)) {
       return 'consume';
     }
     if (RegExp(r'폐기|버렸|버리고|버려').hasMatch(c)) {
@@ -123,11 +163,21 @@ class AssistantService {
     final clauses = _splitMultiStepClauses(trimmed);
     if (clauses.length < 2) return false;
     final families = <String>{};
+    var actionClauses = 0;
     for (final clause in clauses) {
       final family = _actionFamily(clause);
-      if (family != null) families.add(family);
+      if (family != null) {
+        families.add(family);
+        actionClauses++;
+      }
     }
-    return families.length >= 2;
+    if (families.length >= 2) return true;
+    // Allow same-family multi-step mutations (e.g. "두부 100g 쓰고 달걀 2개 썼어",
+    // "대파 냉동실로 옮기고 두부 냉장실로 옮겨줘") without hijacking refinements.
+    const repeatable = {'consume', 'discard', 'move', 'update', 'shopping'};
+    return actionClauses >= 2 &&
+        families.length == 1 &&
+        repeatable.contains(families.single);
   }
 
   static String _normalizeLocalClause(String raw) {
@@ -147,7 +197,7 @@ class AssistantService {
     }
     s = s.replaceFirst(
       RegExp(
-        r'(?:쓰고|썼고|썼어요?|썼음|썼|사용하고|사용했고|사용했어요?|소비하고|차감하고|차감해\s*줘요?|차감해\s*줘)$',
+        r'(?:쓰고|썼고|썼어요?|썼음|썼|써\s*줘요?|써\s*주세요|써\s*줘|사용하고|사용했고|사용했어요?|소비하고|차감하고|차감해\s*줘요?|차감해\s*줘)$',
       ),
       '사용',
     );
@@ -228,6 +278,8 @@ class AssistantService {
               'unit': b.unit,
             } else
               'stockLevel': b.stockLevel.name,
+            'expiryStatus': b.expiryStatus.name,
+            'daysRemaining': ?b.daysRemaining(),
           },
         ),
         24000,
@@ -241,9 +293,10 @@ class AssistantService {
 - 필드 타입은 엄격합니다. intent/item/batchId/unit/storage/question/preferences/equipment는 반드시 문자열(String)이며 빈 경우 생략하세요. preferences에 객체({})나 equipment에 배열([])을 넣지 마세요. batchIds/excludedIngredients만 문자열 배열입니다. quantity는 양수 숫자, days/servings/maxMinutes/recipeIndex는 양의 정수, refineRecommendation은 boolean입니다.
 - 정확한 단계 예: {"title":"두부 100g 차감","reason":"사용한 양 반영","command":{"intent":"consume","item":"두부","quantity":100,"unit":"g"}} 및 {"title":"15분 요리 추천","reason":"남은 재료 활용","command":{"intent":"recommend","maxMinutes":15,"preferences":"간단한 한 끼"}}.
 - 허용되지 않은 필드나 삭제·대량폐기 명령은 절대 포함하지 마세요.
-- storage는 fridge/freezer/pantry, unit은 개/팩/g/kg/ml/L만 사용하세요.
+- storage는 fridge/freezer/pantry, unit은 개/팩/봉/병/캔/g/kg/ml/L만 사용하세요.
 - 수량이나 날짜가 명시되지 않았으면 추측하지 말고 생략하세요.
 - 재고 변경 → 요리 추천 → 부족 재료 장보기(recipeShopping)처럼 의존 순서대로 배치하세요.
+- "남은 재료로 추천"처럼 전체 재고 기준 추천일 때는 batchIds를 생략하세요. 특정 재료를 콕 집어 지정한 경우에만 batchIds를 넣으세요. recommend에서 요리명·음식 주제는 item이 아닌 preferences에 적으세요.
 - 추천 직후 부족 재료 장보기 단계는 intent를 recipeShopping으로 두고 item과 recipeIndex를 생략하면 앱이 방금 추천한 대표 요리를 자동 연결합니다.
 - 단일 요청으로 충분하면 plan을 빈 배열로 반환하세요.
 보유 재고: ${jsonEncode({'rows': inventoryRows, 'partial': inventoryRows.length < store.activeBatches.length})}
@@ -292,15 +345,43 @@ class AssistantService {
             ...command.toJson(),
             'storage': location.name,
           });
+        } else if (command.changesInventory ||
+            command.intent == AssistantIntent.search) {
+          command = _groundInventoryTarget(command, trimmed);
         }
         final rawTitle = stepMap['title'];
-        final title = rawTitle is String && rawTitle.trim().isNotEmpty
+        // 재고·장보기를 바꾸는 단계는 AI 제목 대신 실제 실행값으로 표시(제목과 수량 불일치 방지)
+        final title =
+            !command.changesInventory &&
+                command.intent != AssistantIntent.shopping &&
+                command.intent != AssistantIntent.recipeShopping &&
+                rawTitle is String &&
+                rawTitle.trim().isNotEmpty
             ? rawTitle.trim()
             : _stepLabel(command);
         final rawReason = stepMap['reason'];
         final reason = rawReason is String ? rawReason.trim() : '';
         steps.add(
           AssistantPlanStep(title: title, command: command, reason: reason),
+        );
+      }
+      // AI가 '없는 재료 장보기' 요청을 계획에서 빠뜨리면 추천 다음 단계로 보충
+      if (_missingIngredients.hasMatch(trimmed) &&
+          RegExp(r'담아|넣어|추가|장보기|장바구니').hasMatch(trimmed) &&
+          steps.length < 4 &&
+          steps.any((s) => s.command.intent == AssistantIntent.recommend) &&
+          !steps.any(
+            (s) => s.command.intent == AssistantIntent.recipeShopping,
+          )) {
+        const command = AssistantCommand(
+          intent: AssistantIntent.recipeShopping,
+        );
+        steps.add(
+          AssistantPlanStep(
+            title: _stepLabel(command),
+            command: command,
+            reason: '요청하신 부족 재료 장보기를 이어서 담아요.',
+          ),
         );
       }
       if (steps.length < 2) return null;
@@ -417,8 +498,8 @@ JSON {"command":{"intent":"search","item":"두부"}}만 출력하세요.
 정확한 추천 형식 예: {"command":{"intent":"recommend","preferences":"맵지 않게","equipment":"전자레인지만","servings":1,"maxMinutes":15}}. 재료를 지정했다면 이 command에 실제 재고 ID의 batchIds 배열을 추가하세요.
 정확한 모호 수량 예: 사용자 "두부 조금 썼어" → {"command":{"intent":"clarify","item":"두부","question":"두부를 얼마나 사용했나요? 수량과 단위를 알려주세요. 예: 100g"}}. "조금/약간/적당히"는 숫자가 아니며 consume나update로 반환하거나 수량을 추측하지 마세요.
 사용자가 빼달라거나 알레르기가 있다고 명시한 재료명은 excludedIngredients 배열로 보존합니다. 저장된 개인 설정을 바꾸지 않는 이번 추천용 제외조건입니다. 기존 제외조건 해제 요청은 빈 배열, 추가 요청은 이전과 합친 배열로 반환하세요.
-추천은 복수 재료의 실제 ID를 batchIds 배열에 담고 맛·식단 조건은 preferences, 조리 도구는 equipment로 보존하세요. 명시하지 않은 추천 필드는 생략하세요. 기존 추천의 조건 수정이면 refineRecommendation:true와 바뀐 필드만 반환하세요. 재료 전체 선택은 batchIds:[], 조건 해제는 해당 문자열:""로 표시합니다. 이름이 같은 재료도 실제 서로 다른 묶음입니다. 수량·날짜가 미상이면 추측하지 말고 clarify로 질문하세요. createdAt은 앱 등록 시각이며 구매일이 아닙니다.
-storage는 fridge/freezer/pantry, unit은 개/팩/g/kg/ml/L입니다. recipeIndex는 1부터. 품목명·수량·단위가 불명확하면 clarify와 question으로 질문하세요. 수량을 추측하지 마세요. 삭제·대량폐기는 지원하지 않으며 clarify를 반환하세요.
+추천은 복수 재료의 실제 ID를 batchIds 배열에 담고 맛·식단 조건이나 특정 요리명(예: 김치찌개)은 item이 아닌 preferences로, 조리 도구는 equipment로 보존하세요. 명시하지 않은 추천 필드는 생략하세요. 기존 추천의 조건 수정이면 refineRecommendation:true와 바뀐 필드만 반환하세요. 재료 전체 선택은 batchIds:[], 조건 해제는 해당 문자열:""로 표시합니다. 이름이 같은 재료도 실제 서로 다른 묶음입니다. 수량·날짜가 미상이면 추측하지 말고 clarify로 질문하세요. createdAt은 앱 등록 시각이며 구매일이 아닙니다.
+storage는 fridge/freezer/pantry, unit은 개/팩/봉/병/캔/g/kg/ml/L입니다. recipeIndex는 1부터. 품목명·수량·단위가 불명확하면 clarify와 question으로 질문하세요. 수량을 추측하지 마세요. 삭제·대량폐기는 지원하지 않으며 clarify를 반환하세요.
 create는 새묶음 추가, update는 수량 수정, consume는 사용, discard는 폐기, move는 위치이동, shopping은장보기. 읽기량을 답하지 말고 search나expiring로 해석하세요. 추천과 음식 질문은recommend/coach. 요리 명령은cookingNext/Previous/Pause/Resume/Finish/Read.
 선택한 요리의 없는 재료를 장보기·장바구니에 담으라는 요청은 recipeShopping입니다. 번호를 명시하면 recipeIndex, 특정 요리명을 명시하면 item에 해당 제목을 넣으세요. 선택이 없으면 앱에서 요리를 물어봅니다. "없는 재료"를 개별 장보기 품목으로 만들지 마세요. 필요한 재료를 묻기만 하면 coach이고 장보기는 바꾸지 않습니다.
 최소 재고 식별목록: ${jsonEncode(context)}
@@ -434,8 +515,9 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
         Map<String, dynamic>.from(data['command'] as Map),
       );
     } else {
-      final followup = RegExp(r'^\s*(\d+(?:\.\d+)?)\s*(kg|ml|g|L|개|팩)\s*$')
-          .firstMatch(input);
+      final followup = RegExp(
+        r'^\s*(\d+(?:\.\d+)?)\s*(kg|ml|g|L|개|팩|봉|병|캔)\s*$',
+      ).firstMatch(input);
       if (memory.pending != null && followup != null) {
         command = AssistantCommand.fromJson({
           ...memory.pending!.toJson(),
@@ -512,18 +594,31 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
     String normalize(String value) => value.replaceAll('계란', '달걀');
     final text = normalize(input);
     final excluded = command.excludedIngredients.map(normalize).toSet();
-    return store.activeBatches
+    final usable = store.activeBatches.where((b) => b.isAvailableForUse);
+    return usable
         .where((batch) {
-          final name = normalize(batch.name);
-          if (excluded.contains(name)) return false;
+          final name = normalize(batch.name).trim();
+          if (name.isEmpty || excluded.contains(name)) return false;
+          final boundary = name.length == 1
+              ? r'(?=으로|로|이랑|랑|하고|와|과|\s*(?:넣고|넣어|써서|사용|활용|재료))'
+              : r'(?=[\s,]|은|는|을|를|이|가|와|과|로|으로|이랑|랑|하고|이나|나|도|만|$)';
           final mentions = RegExp(
-            '(^|[\\s,])${RegExp.escape(name)}'
-            r'(?=[\s,]|은|는|을|를|와|과|로|으로|랑|하고|도|만|$)',
+            '(^|[\\s,])${RegExp.escape(name)}$boundary',
           ).allMatches(text);
           return mentions.any((mention) {
             final rest = text.substring(mention.end);
-            return !RegExp(r'^\s*(?:은|는|을|를)?\s*(?:없이|빼|제외|말고|알레르기)')
-                .hasMatch(rest);
+            if (RegExp(
+              r'^\s*(?:은|는|을|를|이|가)?\s*(?:없이|빼|제외|말고|알레르기|안\s*(?:들어가|쓰|넣)|싫어|못\s*먹)',
+            ).hasMatch(rest)) {
+              return false;
+            }
+            // Conjunction negation: "김치랑 두부 말고 다른 요리"
+            if (RegExp(
+              r'^(?:이랑|랑|와|과|하고)\s*[가-힣a-zA-Z0-9\s]{1,12}?(?:은|는|을|를)?\s*(?:없이|빼고|제외|말고)',
+            ).hasMatch(rest)) {
+              return false;
+            }
+            return true;
           });
         })
         .map((batch) => batch.id)
@@ -535,8 +630,9 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
     if (pending == null || !pending.changesInventory) return null;
     final text = raw.trim().replaceAll(RegExp(r'[.!?]+$'), '');
     final amountText = text.replaceFirst(RegExp(r'^아니(?:야)?[,，]?\s*'), '');
-    final amount = RegExp(r'^(\d+(?:\.\d+)?)\s*(kg|ml|g|L|개|팩)(?:이야|요|만|으로)?$')
-        .firstMatch(amountText);
+    final amount = RegExp(
+      r'^(\d+(?:\.\d+)?)\s*(kg|ml|g|L|개|팩|봉|병|캔)(?:이야|요|만|으로)?$',
+    ).firstMatch(amountText);
     if (amount != null) {
       return AssistantCommand.fromJson({
         ...pending.toJson(),
@@ -782,20 +878,43 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
         : null;
     final fields = command.suppliedFields;
     bool supplied(String key) => fields.contains(key);
+    final usable = store.activeBatches
+        .where((b) => b.isAvailableForUse)
+        .toList();
     final ids = supplied('batchIds') || command.batchIds.isNotEmpty
         ? command.batchIds
         : command.item.isNotEmpty
-        ? store.activeBatches
-              .where((b) => b.name == command.item)
+        ? usable
+              .where(
+                (b) => ingredientKey(b.name) == ingredientKey(command.item),
+              )
               .map((b) => b.id)
               .toList()
         : previous?.batchIds ?? <String>[];
+    String extraPref = '';
     if (command.item.isNotEmpty && ids.isEmpty) {
-      throw StateError('선택한 재료를 재고에서 찾지 못했어요. 재료를 다시 선택해주세요.');
+      final hasExpiredOnly = store.activeBatches.any(
+        (b) => ingredientKey(b.name) == ingredientKey(command.item),
+      );
+      if (hasExpiredOnly) {
+        throw StateError('선택한 재료는 표시 기한이 지났어요. 재고의 날짜와 보관 상태를 확인해주세요.');
+      }
+      // If AI placed a requested dish/theme (e.g. "김치찌개") in `item`, treat it as a preference
+      // when there is no matching batch unless explicit batchIds were requested.
+      extraPref = command.item.trim();
     }
-    if (ids.any((id) => !store.activeBatches.any((b) => b.id == id))) {
-      throw StateError('추천 재료의 재고가 변경됐어요. 재료를 다시 선택해주세요.');
+    if (ids.any((id) => !usable.any((b) => b.id == id))) {
+      throw StateError('추천 재료의 재고가 변경됐거나 표시 기한이 지났어요. 재료를 다시 선택해주세요.');
     }
+    final basePreferences =
+        supplied('preferences') || command.preferences.isNotEmpty
+        ? command.preferences
+        : previous?.preferences ?? defaultPreferences;
+    final mergedPreferences = extraPref.isEmpty
+        ? basePreferences
+        : basePreferences.isEmpty
+        ? extraPref
+        : '$basePreferences, $extraPref';
     return AssistantCommand(
       intent: AssistantIntent.recommend,
       batchIds: ids,
@@ -810,9 +929,7 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
       maxMinutes: supplied('maxMinutes') || command.maxMinutes != 30
           ? command.maxMinutes
           : previous?.maxMinutes ?? 30,
-      preferences: supplied('preferences') || command.preferences.isNotEmpty
-          ? command.preferences
-          : previous?.preferences ?? defaultPreferences,
+      preferences: mergedPreferences,
       equipment: supplied('equipment') || command.equipment.isNotEmpty
           ? command.equipment
           : previous?.equipment ?? defaultEquipment,
@@ -825,9 +942,9 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
     ).firstMatch(text.trim());
     if (choice != null) return int.tryParse(choice.group(1)!);
     return switch (text.replaceAll(RegExp(r'\s'), '')) {
-      '첫번째' || '첫번째요리' || '첫번째메뉴' => 1,
-      '두번째' || '두번째요리' || '두번째메뉴' => 2,
-      '세번째' || '세번째요리' || '세번째메뉴' => 3,
+      '첫번째' || '첫번째요리' || '첫번째메뉴' || '첫번째레시피' || '첫번째거' || '첫번째것' => 1,
+      '두번째' || '두번째요리' || '두번째메뉴' || '두번째레시피' || '두번째거' || '두번째것' => 2,
+      '세번째' || '세번째요리' || '세번째메뉴' || '세번째레시피' || '세번째거' || '세번째것' => 3,
       _ => null,
     };
   }
@@ -844,7 +961,10 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
       r'(담아|담기|넣어|넣기|보내기?|추가(?:해|하기)?)(?:\s*(?:줘요?|주세요|주라|줄래요?))?$',
     ).firstMatch(request);
     if (action == null || (!hasDestination && !action[1]!.startsWith('담'))) {
-      if (!hasDestination) return null;
+      if (!hasDestination ||
+          RegExp(r'뭐야|뭐가|무엇|알려|있어|있나|필요해').hasMatch(text)) {
+        return null;
+      }
       return const AssistantCommand(
         intent: AssistantIntent.clarify,
         question:
@@ -852,8 +972,9 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
       );
     }
     if (action.start < missing.end ||
-        !RegExp(r'^(?:들)?(?:을|를|만|도|는)?\s*(?:모두|전부|다|한꺼번에|한번에)?$')
-            .hasMatch(request.substring(missing.end, action.start).trim())) {
+        !RegExp(
+          r'^(?:들)?(?:을|를|만|도|는)?\s*(?:좀|바로|지금|같이|한\s*번)?\s*(?:모두|전부|다|한꺼번에|한번에)?\s*(?:좀|바로|지금)?$',
+        ).hasMatch(request.substring(missing.end, action.start).trim())) {
       return const AssistantCommand(
         intent: AssistantIntent.clarify,
         question: '어느 요리의 부족한 재료를 담을까요? 개별 품목은 재료 이름으로 알려주세요.',
@@ -865,7 +986,7 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
         .replaceFirst(RegExp(r'\s*(?:메뉴|레시피|요리)?\s*(?:에서|의|에)?$'), '')
         .trim();
     final selected = RegExp(
-      r'^(?:이|그|해당|현재|지금|방금|선택한|고른|방금\s*(?:선택한|고른)|냉장고|우리\s*집)?$',
+      r'^(?:이|그|해당|현재|지금|방금|선택한|고른|추천한|방금\s*(?:선택한|고른|추천한|추천받은)|아까\s*(?:선택한|고른|추천한)|냉장고|우리\s*집)?$',
     ).hasMatch(target);
     final index = recipeChoiceNumber(target);
     return AssistantCommand(
@@ -875,7 +996,16 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
     );
   }
 
-  static StorageType? _mentionedStorage(String text) {
+  static StorageType? _mentionedStorage(String text, {bool destination = false}) {
+    if (destination) {
+      final destMatch = RegExp(
+        r'(냉장|냉동|실온|상온|팬트리|fridge|freezer|pantry)(?:실|고|칸)?(?:으로|로|에)(?:\s|$)',
+        caseSensitive: false,
+      ).allMatches(text).lastOrNull;
+      if (destMatch != null) {
+        return _mentionedStorage(destMatch.group(1)!);
+      }
+    }
     if (RegExp(r'냉동|freezer', caseSensitive: false).hasMatch(text)) {
       return StorageType.freezer;
     }
@@ -888,15 +1018,110 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
     return null;
   }
 
+  static const Set<String> _protectedKoreanNouns = {
+    '오이',
+    '냉이',
+    '떡볶이',
+    '양송이',
+    '새송이',
+    '팽이',
+    '골뱅이',
+    '알로에',
+    '브로콜리',
+    '셀러리',
+    '파슬리',
+    '블루베리',
+    '스트로베리',
+    '체리',
+    '키위',
+    '오렌지',
+    '소시지',
+    '김치',
+    '멸치',
+    '참치',
+    '꽁치',
+    '갈치',
+    '가지',
+    '돼지',
+    '소고기',
+    '돼지고기',
+    '닭고기',
+    '계란말이',
+    '김말이',
+    '북어채',
+    '진미채',
+    '도라지',
+    '고사리',
+    '미나리',
+    '꽈리고추',
+    '애호박',
+    '단호박',
+    '요거트',
+    '치즈',
+    '버터',
+    '카레',
+    '순대',
+    '만두',
+    '두부',
+    '연두부',
+    '순두부',
+    '유부',
+    '다시마',
+    '미역',
+    '파스타',
+    '토마토',
+    '아보카도',
+    '포도',
+    '자두',
+    '망고',
+    '레몬',
+    '라임',
+    '사과',
+    '배',
+    '감자',
+    '고구마',
+    '양파',
+    '대파',
+    '쪽파',
+    '부추',
+    '배추',
+    '상추',
+    '깻잎',
+    '시금치',
+    '무',
+    '당근',
+    '피망',
+    '파프리카',
+    '고추',
+    '마늘',
+    '생강',
+  };
+
   static AssistantCommand parseLocal(String raw, {AssistantMemory? memory}) {
     final recipeShopping = _recipeShoppingCommand(raw);
     if (recipeShopping != null) return recipeShopping;
     var s = raw.trim().replaceAll(RegExp(r'[.!?]+$'), '');
-    for (final e in {
+    for (final e in const {
       '한 개': '1개',
+      '한개': '1개',
       '두 개': '2개',
+      '두개': '2개',
       '세 개': '3개',
+      '세개': '3개',
       '네 개': '4개',
+      '네개': '4개',
+      '한 팩': '1팩',
+      '한팩': '1팩',
+      '두 팩': '2팩',
+      '두팩': '2팩',
+      '세 팩': '3팩',
+      '네 팩': '4팩',
+      '한 봉': '1봉',
+      '두 봉': '2봉',
+      '한 병': '1병',
+      '두 병': '2병',
+      '한 캔': '1캔',
+      '두 캔': '2캔',
       '밀리리터': 'ml',
       '리터': 'L',
       '킬로그램': 'kg',
@@ -904,7 +1129,8 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
     }.entries) {
       s = s.replaceAll(e.key, e.value);
     }
-    if (RegExp(r'하나|둘|셋').hasMatch(s)) {
+    final isRecommendationQuery = RegExp(r'추천|만들\s*수|뭐\s*(먹|만들)').hasMatch(s);
+    if (!isRecommendationQuery && RegExp(r'하나|둘|셋').hasMatch(s)) {
       return const AssistantCommand(
         intent: AssistantIntent.clarify,
         question: '수량과 단위를 구체적으로 알려주세요. 예: 우유 1팩 추가',
@@ -940,16 +1166,16 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
     }
     final choice = RegExp(r'(\d+)\s*(번|번째).*(선택|시작|요리)').firstMatch(s);
     if (choice != null) {
-      return AssistantCommand.fromJson({
-        'intent': s.contains('시작') ? 'cookingStart' : 'selectRecipe',
-        'recipeIndex': int.parse(choice.group(1)!),
-      });
+      final parsedIdx = int.tryParse(choice.group(1)!);
+      if (parsedIdx != null && parsedIdx >= 1 && parsedIdx <= 10) {
+        return AssistantCommand.fromJson({
+          'intent': s.contains('시작') ? 'cookingStart' : 'selectRecipe',
+          'recipeIndex': parsedIdx,
+        });
+      }
     }
     if (RegExp(r'^(요리|조리)\s*시작(해|해줘|하기)?$').hasMatch(s)) {
       return const AssistantCommand(intent: AssistantIntent.cookingStart);
-    }
-    if (RegExp(r'임박|이번\s*주|먼저\s*먹|소비기한').hasMatch(s)) {
-      return const AssistantCommand(intent: AssistantIntent.expiring);
     }
     if (RegExp(r'어떻게\s*버|분리\s*배출|보관\s*(법|방법)|처리\s*방법').hasMatch(s)) {
       return AssistantCommand(
@@ -957,64 +1183,55 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
         item: s.replaceAll(RegExp(r'어떻게.*|분리\s*배출.*|보관.*|처리.*'), '').trim(),
       );
     }
-    if (RegExp(r'추천|만들\s*수|뭐\s*(먹|만들)').hasMatch(s) ||
-        (memory?.recommendation != null &&
-            RegExp(
-              r'다시|바꿔|말고|줄여|늘려|인분|분\s*(안|이내|으로)|맵지|안\s*맵|전자레인지|에어프라이어|빼고|없이',
-            ).hasMatch(s))) {
-      final minutes = RegExp(r'(\d+)\s*분').firstMatch(s);
-      final servings = RegExp(r'(\d+)\s*인분').firstMatch(s);
-      final refining =
-          memory?.recommendation != null &&
-          RegExp(r'다시|바꿔|말고|줄여|늘려|인분|분\s*(안|이내|으로)|맵지|안\s*맵|전자레인지|에어프라이어|빼고|없이')
-              .hasMatch(s);
-      final preference = RegExp(r'맵지|안\s*맵|덜\s*맵|채식|담백|저염|달지|알레르기|제외|빼고|없이')
-          .hasMatch(s);
-      final equipment = RegExp(r'전자레인지|에어프라이어|오븐|가스레인지|인덕션')
-          .allMatches(s)
-          .map((m) => m.group(0)!)
-          .join(', ');
-      final exclusions = RegExp(r'([가-힣a-zA-Z]+?)\s*(?:없이|빼고|제외)')
-          .allMatches(s)
-          .map((m) => m.group(1)!.replaceFirst(RegExp(r'(은|는|을|를)$'), ''))
-          .where((name) => name.isNotEmpty)
-          .toList();
-      return AssistantCommand.fromJson({
-        'intent': 'recommend',
-        if (RegExp(r'그걸로|그거로|그 재료').hasMatch(raw) &&
-            memory?.lastBatchId != null)
-          'batchIds': [memory!.lastBatchId!],
-        if (RegExp(r'그걸로|그거로|그 재료').hasMatch(raw))
-          'item': memory?.lastItem ?? '',
-        if (minutes != null) 'maxMinutes': int.parse(minutes.group(1)!),
-        if (servings != null) 'servings': int.parse(servings.group(1)!),
-        if (preference)
-          'preferences':
-              refining && memory!.recommendation!.preferences.isNotEmpty
-              ? '${memory.recommendation!.preferences}; 다음 요청을 우선 적용: $s'
-              : s,
-        if (equipment.isNotEmpty) 'equipment': equipment,
-        if (exclusions.isNotEmpty)
-          'excludedIngredients': {
-            if (refining) ...memory!.recommendation!.excludedIngredients,
-            ...exclusions,
-          }.toList(),
-        'refineRecommendation': refining,
-      });
-    }
     final storage = _mentionedStorage(s);
-    String clean(String t) => t
-        .replaceAll(
-          RegExp(r'냉장실|냉동실|냉장고|냉동고|냉장\s*칸|냉동\s*칸|냉장|냉동|실온|상온|팬트리'),
-          '',
-        )
-        .replaceAll(RegExp(r'^(에|에서)\s*'), '')
-        .replaceAll(RegExp(r'(을|를|은|는|이|가|로|으로|에)$'), '')
-        .trim();
+    String clean(String t) {
+      var v = t
+          .replaceAll(
+            RegExp(r'냉장실|냉동실|냉장고|냉동고|냉장\s*칸|냉동\s*칸|냉장|냉동|실온|상온|팬트리'),
+            '',
+          )
+          .replaceAll(RegExp(r'^(에|에서|으로|로)\s*'), '')
+          .trim();
+      if (_protectedKoreanNouns.contains(v) || v.length <= 1) return v;
+      // Only strip case particles when the word is not a known/protected noun;
+      // enforce Hangul final-consonant (받침) rules for 이/가/은/는/을/를/으로/로.
+      final particle = RegExp(r'(으로|을|를|은|는|이|가|로|에)$').firstMatch(v);
+      if (particle != null) {
+        final stem = v.substring(0, particle.start);
+        final suffix = particle.group(1)!;
+        if (stem.isNotEmpty) {
+          final lastCode = stem.codeUnitAt(stem.length - 1);
+          final isHangul = lastCode >= 0xAC00 && lastCode <= 0xD7A3;
+          final hasBatchim = isHangul && ((lastCode - 0xAC00) % 28) != 0;
+          final validParticle = switch (suffix) {
+            '을' || '은' || '이' || '으로' => !isHangul || hasBatchim,
+            '를' || '는' || '가' => !isHangul || !hasBatchim,
+            '로' => !isHangul || !hasBatchim || ((lastCode - 0xAC00) % 28) == 8,
+            '에' => stem.length >= 2,
+            _ => false,
+          };
+          if (validParticle &&
+              !(suffix == '이' && stem.length <= 2 && _protectedKoreanNouns.contains(v))) {
+            v = stem.trim();
+          }
+        }
+      }
+      return v;
+    }
+
     final shoppingDestination = _shoppingDestination.firstMatch(s);
     if (shoppingDestination != null) {
-      final name = clean(s.substring(0, shoppingDestination.start));
-      final m = RegExp(r'^(.+?)\s*(\d+(?:\.\d+)?)\s*(kg|ml|g|L|개|팩)$')
+      final beforeDest = s.substring(0, shoppingDestination.start).trim();
+      final afterDest = s
+          .substring(shoppingDestination.end)
+          .replaceFirst(RegExp(r'^(?:에다가|에|으로|로)?\s*'), '')
+          .replaceFirst(
+            RegExp(r'\s*(?:담아|담기|넣어|넣기|추가)(?:해\s*줘요?|해\s*주세요|해\s*줘|줘요?|주세요|해)?$'),
+            '',
+          )
+          .trim();
+      final name = clean(beforeDest.isNotEmpty ? beforeDest : afterDest);
+      final m = RegExp(r'^(.+?)\s*(\d+(?:\.\d+)?)\s*(kg|ml|g|L|개|팩|봉|병|캔)$')
           .firstMatch(name);
       return AssistantCommand(
         intent: AssistantIntent.shopping,
@@ -1024,17 +1241,24 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
       );
     }
     if (RegExp(r'옮|이동').hasMatch(s)) {
+      final destStorage = _mentionedStorage(s, destination: true);
+      final cleanedItem = clean(
+        s
+            .replaceAll(RegExp(r'(?:냉장|냉동|실온|상온|팬트리)(?:실|고|칸)?(?:에\s*있는|에서|으로|로|에)?'), '')
+            .replaceAll(RegExp(r'(?:옮겨|옮기|이동).*$'), ''),
+      );
       return AssistantCommand(
         intent: AssistantIntent.move,
-        item: clean(s.split(RegExp(r'냉장|냉동|실온|상온|팬트리')).first),
-        storage: storage,
+        item: cleanedItem,
+        storage: destStorage ?? storage,
       );
     }
-    final qty = RegExp(r'^(.+?)\s*(\d+(?:\.\d+)?)\s*(kg|ml|g|L|개|팩)\s*(.*)$')
-        .firstMatch(s);
+    final qty = RegExp(
+      r'^(.+?)\s*(\d+(?:\.\d+)?)\s*(kg|ml|g|L|개|팩|봉|병|캔)\s*(.*)$',
+    ).firstMatch(s);
     if (qty != null) {
       final suffix = qty.group(4)!;
-      final intent = RegExp(r'먹|사용|소비|차감').hasMatch(suffix)
+      final intent = RegExp(r'먹|사용|소비|차감|썼|쓰').hasMatch(suffix)
           ? AssistantIntent.consume
           : RegExp(r'버|폐기').hasMatch(suffix)
           ? AssistantIntent.discard
@@ -1053,31 +1277,75 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
         });
       }
     }
-    if (RegExp(r'있|몇\s*개|얼마나\s*남|찾아|조회').hasMatch(s)) {
-      final item = clean(
-        s.replaceAll(RegExp(r'몇\s*개.*|얼마나\s*남.*|있.*|찾아.*|조회.*'), ''),
-      );
-      return AssistantCommand(
-        intent: AssistantIntent.search,
-        item: item,
-        storage: storage,
-      );
+    if (isRecommendationQuery ||
+        (memory?.recommendation != null &&
+            RegExp(
+              r'다시|바꿔|말고|줄여|늘려|인분|분\s*(안|이내|으로)|맵지|안\s*맵|전자레인지|에어프라이어|빼고|없이',
+            ).hasMatch(s))) {
+      final minutes = RegExp(r'(\d+)\s*분').firstMatch(s);
+      final servings = RegExp(r'(\d+)\s*인분').firstMatch(s);
+      final parsedMinutes = minutes == null ? null : int.tryParse(minutes.group(1)!);
+      final parsedServings = servings == null ? null : int.tryParse(servings.group(1)!);
+      final refining =
+          memory?.recommendation != null &&
+          RegExp(r'다시|바꿔|말고|줄여|늘려|인분|분\s*(안|이내|으로)|맵지|안\s*맵|전자레인지|에어프라이어|빼고|없이')
+              .hasMatch(s);
+      final preference = RegExp(r'맵지|안\s*맵|덜\s*맵|채식|담백|저염|달지|알레르기|제외|빼고|없이')
+          .hasMatch(s);
+      final equipment = RegExp(r'전자레인지|에어프라이어|오븐|가스레인지|인덕션')
+          .allMatches(s)
+          .map((m) => m.group(0)!)
+          .join(', ');
+      final exclusions = RegExp(r'([가-힣a-zA-Z]+?)\s*(?:없이|빼고|제외)')
+          .allMatches(s)
+          .map((m) => m.group(1)!.replaceFirst(RegExp(r'(은|는|을|를)$'), ''))
+          .where((name) => name.isNotEmpty)
+          .toList();
+      final combinedPref = refining && memory!.recommendation!.preferences.isNotEmpty
+          ? '${memory.recommendation!.preferences}; 다음 요청을 우선 적용: $s'
+          : s;
+      final cappedPref = combinedPref.length > 480
+          ? combinedPref.substring(combinedPref.length - 480)
+          : combinedPref;
+      return AssistantCommand.fromJson({
+        'intent': 'recommend',
+        if (RegExp(r'그걸로|그거로|그 재료').hasMatch(raw) &&
+            memory?.lastBatchId != null)
+          'batchIds': [memory!.lastBatchId!],
+        if (RegExp(r'그걸로|그거로|그 재료').hasMatch(raw))
+          'item': memory?.lastItem ?? '',
+        if (parsedMinutes != null && parsedMinutes >= 1 && parsedMinutes <= 600)
+          'maxMinutes': parsedMinutes,
+        if (parsedServings != null && parsedServings >= 1 && parsedServings <= 20)
+          'servings': parsedServings,
+        if (preference) 'preferences': cappedPref,
+        if (equipment.isNotEmpty) 'equipment': equipment,
+        if (exclusions.isNotEmpty)
+          'excludedIngredients': {
+            if (refining) ...memory!.recommendation!.excludedIngredients,
+            ...exclusions,
+          }.toList(),
+        'refineRecommendation': refining,
+      });
     }
-    if (RegExp(r'얼마나\s*넣|너무\s*(짜|짠)|어떻게|대신').hasMatch(s)) {
-      return AssistantCommand(intent: AssistantIntent.coach, question: raw);
+    if (RegExp(r'임박|이번\s*주|먼저\s*먹|소비기한').hasMatch(s) &&
+        !RegExp(r'버렸|폐기|버려').hasMatch(s)) {
+      return const AssistantCommand(intent: AssistantIntent.expiring);
     }
-    final vagueUse = RegExp(r'^(.+?)\s*(?:조금|약간|적당히)?\s*(썼어|썼어요|사용했어|먹었어|버렸어)$')
-        .firstMatch(s);
+    final vagueUse = RegExp(
+      r'^(.+?)\s*(?:조금|약간|적당히)?\s*(썼어요?|사용했어요?|먹었어요?|버렸어요?)$',
+    ).firstMatch(s);
     if (vagueUse != null) {
       return AssistantCommand(
-        intent: vagueUse.group(2) == '버렸어'
+        intent: vagueUse.group(2)!.startsWith('버렸')
             ? AssistantIntent.discard
             : AssistantIntent.consume,
         item: clean(vagueUse.group(1)!),
       );
     }
-    final incomplete = RegExp(r'^(.+?)\s*(추가|등록|사용|소비|폐기|수정)(?:해\s*줘)?$')
-        .firstMatch(s);
+    final incomplete = RegExp(
+      r'^(.+?)\s*(추가|등록|사용|소비|폐기|수정)(?:해\s*줘요?|해\s*주세요|해\s*줘)?$',
+    ).firstMatch(s);
     if (incomplete != null) {
       return AssistantCommand(
         intent: switch (incomplete.group(2)) {
@@ -1088,6 +1356,19 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
         },
         item: clean(incomplete.group(1)!),
       );
+    }
+    if (RegExp(r'있어|있나|있니|있나요|있을까|몇\s*개|얼마나\s*남|찾아|조회').hasMatch(s)) {
+      final item = clean(
+        s.replaceAll(RegExp(r'몇\s*개.*|얼마나\s*남.*|있(?:어|나|니|나요|을까).*|찾아.*|조회.*'), ''),
+      );
+      return AssistantCommand(
+        intent: AssistantIntent.search,
+        item: item,
+        storage: storage,
+      );
+    }
+    if (RegExp(r'얼마나\s*넣|너무\s*(짜|짠)|어떻게|대신').hasMatch(s)) {
+      return AssistantCommand(intent: AssistantIntent.coach, question: raw);
     }
     return const AssistantCommand(
       intent: AssistantIntent.clarify,
@@ -1160,7 +1441,13 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
         }
       }
       final matches = _matchingBatches(AssistantCommand.fromJson(fields));
-      if (matches.length != 1 || matches.single.id != command.batchId) {
+      final hasDisambiguator = RegExp(
+        r'첫\s*번째|두\s*번째|세\s*번째|[1-9]\s*번|냉장|냉동|실온|팬트리|임박|먼저|오래된|최근|그거|그걸|이거|아까',
+      ).hasMatch(input);
+      final validDisambiguated =
+          hasDisambiguator && matches.any((b) => b.id == command.batchId);
+      if (!validDisambiguated &&
+          (matches.length != 1 || matches.single.id != command.batchId)) {
         fields.remove('batchId');
       }
     }
@@ -1239,6 +1526,11 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
     selectBatch(b.id);
     if (c.intent == AssistantIntent.move) {
       if (c.storage == null) return draft(question: '이동할 보관 위치를 알려주세요.');
+      if (b.storageType == c.storage) {
+        return draft(
+          question: '${b.name}은(는) 이미 ${b.storageType.label}에 보관 중이에요.',
+        );
+      }
       return draft(
         before: b,
         after: b.copyWith(storageType: c.storage, shelfId: null, slotId: null),
@@ -1263,7 +1555,7 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
     }
     final after = c.intent == AssistantIntent.update
         ? amount
-        : b.quantity - amount;
+        : remainingQuantity(b.quantity, amount);
     if (after < 0) {
       return draft(question: '보유량 ${b.quantityLabel}보다 많아요. 사용량을 다시 확인해주세요.');
     }
@@ -1305,7 +1597,7 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
       case AssistantIntent.discard:
         await store.consume(
           p.before!.id,
-          p.before!.quantity - p.after!.quantity,
+          remainingQuantity(p.before!.quantity, p.after!.quantity),
           discard: c.intent == AssistantIntent.discard,
           source: 'assistant',
           requestId: p.requestId,
@@ -1353,20 +1645,26 @@ create는 새묶음 추가, update는 수량 수정, consume는 사용, discard�
     final initialContext = requestContext;
     final local = parseLocal(question, memory: memory);
     final needsHistory = _needsHistory(local, question);
+    final hasExplicitRecipe = recipe != null;
     if (needsHistory) recipe ??= memory.selectedRecipe;
     if (!ai.isConfigured) {
       throw StateError(
         '복잡한 요리 질문은 제공 AI 연결이 필요해요. 현재 단계 읽기는 연결 없이 사용할 수 있습니다.',
       );
     }
+    final activeSession = store.cookingSession;
+    final isCooking =
+        hasExplicitRecipe ||
+        (activeSession != null &&
+            !['ended', 'completed'].contains(activeSession['status']));
     final data = await ai.requestStructured(
-      '''이전 대화와 현재 주방 상태를 이어받아 마지막 질문에 자연스러운 한국어로 답하세요. 일반 주방 질문도 답할 수 있습니다. 레시피가 없으면 조리 중이라고 가정하지 마세요. 설명을 요청했는데 명령 예시만 반복하지 마세요. 확인되지 않은 수량이나 대상을 추측하지 말고 필요한 정보 하나만 질문하세요. 다음 행동을 한 가지 제안할 수 있지만 실제 실행한 것처럼 말하지 마세요. 임의 재고변경이나 외부영상 조회를 했다고 말하지 마세요. 식품 안전을 보장하거나 확인되지 않은 보관기한을 제시하지 마세요. 재료 정보가 부족하면 제품표시 확인을 안내하세요.
-레시피: ${jsonEncode(_recipeContext(recipe, step, includeSteps: true))}
+      '''이전 대화와 현재 주방 상태를 이어받아 마지막 질문에 자연스러운 한국어로 답하세요. 일반 주방 질문도 답할 수 있습니다. 조리 중이 아니면 조리 중이라고 가정하지 마세요. 설명을 요청했는데 명령 예시만 반복하지 마세요. 확인되지 않은 수량이나 대상을 추측하지 말고 필요한 정보 하나만 질문하세요. 다음 행동을 한 가지 제안할 수 있지만 실제 실행한 것처럼 말하지 마세요. 임의 재고변경이나 외부영상 조회를 했다고 말하지 마세요. 식품 안전을 보장하거나 확인되지 않은 보관기한을 제시하지 마세요. 재료 정보가 부족하면 제품표시 확인을 안내하세요.
+${isCooking ? '현재 조리 중인 레시피' : '참고 레시피(조리 중 아님)'}: ${jsonEncode(_recipeContext(recipe, step, includeSteps: true))}
 현재 날짜: ${DateTime.now().toIso8601String()}
 기한의 실제/추정/미상과 경과일을 구분하세요. 날짜만으로 먹어도 안전하다고 단정하지 마세요. 이번 추천 조건에 명시된 선호·도구가 저장된 기본 설정과 다르면 이번 조건을 우선하되 알레르기는 완화하지 마세요.
 이전 추천 조건: ${jsonEncode(needsHistory ? _commandContext(memory.recommendation) : null)}
 최근 대상: ${jsonEncode(needsHistory ? {'item': memory.lastItem, 'batchId': memory.lastBatchId} : null)}
-현재 단계: ${recipe == null ? '조리 중 아님' : step + 1}
+현재 단계: ${isCooking && recipe != null ? step + 1 : '조리 중 아님'}
 보유 재고: ${jsonEncode(_promptInventory(question, recipe: recipe, parsed: local, forAnswer: true))}
 부분 목록인 경우 누락된 재료를 구매해야 한다고 단정하지 마세요.
 피해야 할 알레르기: ${jsonEncode(allergies)}

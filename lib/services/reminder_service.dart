@@ -47,23 +47,24 @@ List<Map<String, Object>> expirySchedule(
   final times = grouped.keys.toList()..sort();
   final result = <Map<String, Object>>[];
   for (final at in times) {
-    final due = grouped[at]!;
+    final due = List<InventoryBatch>.of(grouped[at]!)..sort(compareBatchExpiry);
     final date = DateTime.fromMillisecondsSinceEpoch(at);
     final day =
         DateTime.utc(date.year, date.month, date.day).millisecondsSinceEpoch ~/
         Duration.millisecondsPerDay;
+    final preview = due
+        .take(5)
+        .map(
+          (b) =>
+              '${b.name}${b.expiryStatus == ExpiryStatus.estimated ? '(추정)' : ''}',
+        )
+        .join(', ');
     result.add({
       'id': 100000 + day,
       'at': at,
       'mode': demo ? 'demo' : 'personal',
       'title': '${demo ? '[샘플] ' : ''}소비기한 확인 · ${due.length}개',
-      'body': due
-          .take(5)
-          .map(
-            (b) =>
-                '${b.name}${b.expiryStatus == ExpiryStatus.estimated ? '(추정)' : ''}',
-          )
-          .join(', '),
+      'body': due.length > 5 ? '$preview 외 ${due.length - 5}개' : preview,
     });
   }
   return result;
@@ -105,11 +106,12 @@ class ReminderService {
     final operation = _queue.then((_) async {
       if (_disposed) return;
       final p = await SharedPreferences.getInstance();
+      if (_disposed) return;
       final enabled = p.getBool('reminders_enabled') ?? false;
       final rows = enabled
           ? expirySchedule(
               store.batches,
-              DateTime.now(),
+              store.now,
               days: p.getInt('reminders_days') ?? 3,
               hour: p.getInt('reminders_hour') ?? 9,
               minute: p.getInt('reminders_minute') ?? 0,

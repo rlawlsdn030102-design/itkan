@@ -86,7 +86,11 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
     await p.setInt('reminders_days', days);
     await p.setInt('reminders_hour', time.hour);
     await p.setInt('reminders_minute', time.minute);
-    await ReminderService(widget.store).sync(reportErrors: true);
+    if (enabled || !allowed) {
+      await ReminderService(widget.store).sync(reportErrors: enabled);
+    } else {
+      await ReminderService(widget.store).sync(reportErrors: false);
+    }
     scheduleFailed = false;
   }
 
@@ -113,8 +117,14 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('소비기한 알림'),
-          subtitle: Text(allowed ? '기기 알림 허용됨' : '알림 권한이 없어도 앱 안의 날짜 표시는 유지돼요'),
-          value: enabled,
+          subtitle: Text(
+            allowed
+                ? '기기 알림 허용됨'
+                : enabled
+                ? '기기 알림 권한이 꺼져 있어 알림이 울리지 않아요. 기기 설정에서 권한을 켜주세요.'
+                : '알림 권한이 없어도 앱 안의 날짜 표시는 유지돼요',
+          ),
+          value: enabled && allowed,
           onChanged: busy
               ? null
               : (v) async {

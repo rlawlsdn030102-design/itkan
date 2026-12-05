@@ -29,6 +29,16 @@ class ShoppingStore extends ChangeNotifier {
   String? _undoBefore, _undoAfter, _undoKey, _undoReceiptIds;
   int _undoRevision = 0;
   Set<String> _undoPurchaseRefs = {};
+  // 복합 실행 계획의 여러 장보기 변경을 실행 취소 한 번으로 되돌리기 위한 묶음 상태
+  bool _undoChain = false, _undoChainStarted = false;
+
+  /// 이후 연속된 장보기 변경을 하나의 실행 취소 단위로 묶습니다.
+  void beginUndoChain() {
+    _undoChain = true;
+    _undoChainStarted = false;
+  }
+
+  void endUndoChain() => _undoChain = false;
   Map<String, String> get _currentPurchaseRefs => {
     for (final id in _purchased) id: _reference(id),
   };
@@ -96,8 +106,18 @@ class ShoppingStore extends ChangeNotifier {
   }
 
   Future<void> initialize() => reload();
-  Future<void> reload() async {
+  Future<void> reload() {
     final key = storageKey;
+    final task = (_queues[key] ?? Future.value()).then((_) => _reloadNow(key));
+    final queued = task.then((_) {}, onError: (Object _, StackTrace _) {});
+    _queues[key] = queued;
+    queued.then((_) {
+      if (identical(_queues[key], queued)) _queues.remove(key);
+    });
+    return task;
+  }
+
+  Future<void> _reloadNow(String key) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
     if (storageKey != key) return;
@@ -159,12 +179,28 @@ class ShoppingStore extends ChangeNotifier {
         final e = Map<String, dynamic>.from(raw as Map);
         final name = e['name'] as String? ?? '';
         if (name.trim().isEmpty) continue;
+        final rawQty = (e['quantity'] as num?)?.toDouble();
+        final rawUnit = e['unit'] as String? ?? '';
+        final canonical = _canonical(rawQty, rawUnit);
         final entry = ManualShoppingEntry(
           name: name.trim(),
-          quantity: (e['quantity'] as num?)?.toDouble(),
-          unit: e['unit'] as String? ?? '',
+          quantity: canonical.$1,
+          unit: canonical.$2,
         );
-        _manual.add(entry);
+        final existingIdx = _manual.indexWhere((m) => m.id == entry.id);
+        if (existingIdx < 0) {
+          _manual.add(entry);
+        } else if (entry.quantity != null &&
+            _manual[existingIdx].quantity != null) {
+          _manual[existingIdx] = ManualShoppingEntry(
+            name: entry.name,
+            quantity: addQuantities(
+              _manual[existingIdx].quantity!,
+              entry.quantity!,
+            ),
+            unit: entry.unit,
+          );
+        }
         if (e['checked'] == true) {
           _purchased.add(entry.id);
           _purchaseAmounts[entry.id] = entry.quantity;
@@ -202,7 +238,7 @@ class ShoppingStore extends ChangeNotifier {
     final key = storageKey;
     final task = (_queues[key] ?? Future.value()).then((_) async {
       final prefs = await SharedPreferences.getInstance();
-      await reload();
+      await _reloadNow(key);
       if (storageKey != key) throw StateError('보관 모드가 바뀌었어요. 다시 시도해주세요.');
       final original = _encoded();
       final originalRefs = undoable ? _currentPurchaseRefs : <String, String>{};
@@ -228,7 +264,10 @@ class ShoppingStore extends ChangeNotifier {
             _forgetPurchase(id);
           }
           for (final item in current) {
-            if (before.containsKey(item.id) &&
+            if (_fullyIntakeLinked(item.id) && item.planQuantity > 0) {
+              _retireReceivedManual(item.id);
+              _forgetPurchase(item.id);
+            } else if (before.containsKey(item.id) &&
                 before[item.id] != item.quantity &&
                 _purchased.contains(item.id) &&
                 _recordedAmounts(item.id).isEmpty) {
@@ -244,11 +283,20 @@ class ShoppingStore extends ChangeNotifier {
           _undoAfter = null;
           _undoKey = null;
         } else if (updated != original) {
-          _undoBefore = original;
+          final chained =
+              _undoChain &&
+              _undoChainStarted &&
+              _undoBefore != null &&
+              _undoKey == key &&
+              _undoAfter == original;
+          final previousRefs = chained ? _undoPurchaseRefs : <String>{};
+          if (!chained) _undoBefore = original;
+          _undoChainStarted = _undoChain;
           _undoAfter = updated;
           _undoKey = key;
           final currentRefs = _currentPurchaseRefs;
           _undoPurchaseRefs = {
+            ...previousRefs,
             for (final id in {...originalRefs.keys, ...currentRefs.keys})
               if (originalRefs[id] != currentRefs[id]) ...[
                 ?originalRefs[id],
@@ -259,7 +307,7 @@ class ShoppingStore extends ChangeNotifier {
           _undoRevision++;
         }
       } catch (_) {
-        await reload();
+        await _reloadNow(key);
         rethrow;
       }
       if (!_disposed) notifyListeners();
@@ -280,7 +328,7 @@ class ShoppingStore extends ChangeNotifier {
             (!quantity.isFinite || quantity <= 0 || unit.isEmpty)) {
           throw ArgumentError('양수 수량과 단위를 확인해주세요.');
         }
-        final q = _canonical(quantity, unit);
+        final q = _canonical(quantity, quantity == null ? '' : unit);
         final entry = ManualShoppingEntry(
           name: trimmed,
           quantity: q.$1,
@@ -295,8 +343,10 @@ class ShoppingStore extends ChangeNotifier {
           _manual[index] = ManualShoppingEntry(
             name: trimmed,
             unit: q.$2,
-            quantity: _manual[index].quantity! + entry.quantity!,
+            quantity: addQuantities(_manual[index].quantity!, entry.quantity!),
           );
+        } else if (entry.quantity != null) {
+          _manual[index] = entry;
         }
         _hidden.remove(entry.id);
       });
@@ -372,7 +422,10 @@ class ShoppingStore extends ChangeNotifier {
     // Calculate both shopping lists with the same allocation of stock across menus.
     for (final row in _calculate(plans: plans, hidden: hidden)) {
       if (!keys.contains(row.id)) continue;
-      final increase = row.planQuantity - (previous[row.id] ?? 0);
+      final increase = remainingQuantity(
+        row.planQuantity,
+        previous[row.id] ?? 0,
+      );
       if (row.planQuantityUnknown) {
         unknown.add(row.name);
       } else if (increase > 0) {
@@ -567,7 +620,7 @@ class ShoppingStore extends ChangeNotifier {
         _undoAfter = null;
         _undoKey = null;
       }
-      await reload();
+      await _reloadNow(key);
     });
     final queued = task.then((_) {}, onError: (Object e, StackTrace s) {});
     _queues[key] = queued;
@@ -588,7 +641,7 @@ class ShoppingStore extends ChangeNotifier {
           if (ingredient.quantity == null || ingredient.optional) continue;
           final converted = _canonical(ingredient.quantity, ingredient.unit);
           final key = shoppingKeyFor(ingredient.name, converted.$2);
-          needs[key] = (needs[key] ?? 0) + converted.$1!;
+          needs[key] = addQuantities(needs[key] ?? 0, converted.$1!);
           names[key] = ingredient.name;
           units[key] = converted.$2;
           (contributors[key] ??= <String>{}).add(recipe.title);
@@ -602,7 +655,7 @@ class ShoppingStore extends ChangeNotifier {
               b.availableForUseOn(inventory.now) &&
               b.quantityMode == QuantityMode.status,
         )
-        .map((b) => b.name.trim().replaceAll(RegExp(r'\s+'), '').toLowerCase())
+        .map((b) => _normalizedName(b.name))
         .toSet();
     for (final batch in inventory.batches.where(
       (b) =>
@@ -611,7 +664,7 @@ class ShoppingStore extends ChangeNotifier {
     )) {
       final q = _canonical(batch.quantity, batch.unit);
       final key = shoppingKeyFor(batch.name, q.$2);
-      available[key] = (available[key] ?? 0) + q.$1!;
+      available[key] = addQuantities(available[key] ?? 0, q.$1!);
     }
     final manual = <String, double?>{};
     for (final entry in _manual) {
@@ -619,14 +672,16 @@ class ShoppingStore extends ChangeNotifier {
       units[entry.id] = entry.unit;
       manual[entry.id] = entry.quantity == null
           ? null
-          : (manual[entry.id] ?? 0) + entry.quantity!;
+          : addQuantities(manual[entry.id] ?? 0, entry.quantity!);
     }
     final result = <ShoppingItem>[];
     for (final key in {...needs.keys, ...manual.keys}) {
       if ((hidden ?? _hidden).contains(key)) continue;
-      final shortage = ((needs[key] ?? 0) - (available[key] ?? 0))
-          .clamp(0, double.infinity)
-          .toDouble();
+      final rawShortage = remainingQuantity(
+        needs[key] ?? 0,
+        available[key] ?? 0,
+      );
+      final shortage = rawShortage > 0 ? rawShortage : 0.0;
       final hasManual = manual.containsKey(key);
       final linked = _fullyIntakeLinked(key);
       if (!hasManual &&
@@ -635,13 +690,10 @@ class ShoppingStore extends ChangeNotifier {
         continue;
       }
       final unknownStock =
-          shortage > 0 &&
-          statusNames.contains(
-            names[key]!.trim().replaceAll(RegExp(r'\s+'), '').toLowerCase(),
-          );
+          shortage > 0 && statusNames.contains(_normalizedName(names[key]!));
       final quantity = unknownStock || (hasManual && manual[key] == null)
           ? null
-          : shortage + (manual[key] ?? 0);
+          : addQuantities(shortage, manual[key] ?? 0);
       final bought =
           _purchased.contains(key) &&
           _purchaseAmounts.containsKey(key) &&
@@ -672,13 +724,20 @@ class ShoppingStore extends ChangeNotifier {
   }
 
   (double?, String) _canonical(double? quantity, String unit) {
-    if (unit == 'kg') return (quantity == null ? null : quantity * 1000, 'g');
-    if (unit == 'L') return (quantity == null ? null : quantity * 1000, 'ml');
-    return (quantity, unit);
+    final trimmed = unit.trim();
+    if (trimmed == 'kg') {
+      return (quantity == null ? null : convertQuantity(quantity, 'kg', 'g'), 'g');
+    }
+    if (trimmed == 'L') {
+      return (
+        quantity == null ? null : convertQuantity(quantity, 'L', 'ml'),
+        'ml',
+      );
+    }
+    return (quantity, trimmed);
   }
 
-  static String _normalizedName(String value) =>
-      value.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+  static String _normalizedName(String value) => ingredientKey(value);
   static bool _sameName(String a, String b) =>
       _normalizedName(a) == _normalizedName(b);
 
@@ -738,7 +797,10 @@ class ShoppingStore extends ChangeNotifier {
       if (purchased == null) return 0;
       if (batch.quantityMode != QuantityMode.measured) continue;
       try {
-        amount += convertQuantity(batch.quantity, batch.unit, unit);
+        amount = addQuantities(
+          amount,
+          convertQuantity(batch.quantity, batch.unit, unit),
+        );
       } on ArgumentError {
         // Different package units can't establish an admitted quantity.
       }
@@ -777,8 +839,9 @@ class ShoppingStore extends ChangeNotifier {
     final purchased = _purchaseAmounts[id];
     if (purchased == null) return null;
     final admitted = _recordedAmounts(id).values
-        .fold(0.0, (sum, value) => sum + value);
-    return (purchased - admitted).clamp(0, double.infinity).toDouble();
+        .fold(0.0, addQuantities);
+    final diff = remainingQuantity(purchased, admitted);
+    return diff > 0 ? diff : 0.0;
   }
 
   bool hasIntake(String id) => _recordedAmounts(id).isNotEmpty;

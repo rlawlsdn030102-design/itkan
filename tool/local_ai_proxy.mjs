@@ -6,7 +6,7 @@ import { timingSafeEqual } from 'node:crypto';
 
 const service = 'my-fridge-local-ai-proxy';
 const TEXT_MAX_BYTES = 131072;
-const VISION_MAX_BYTES = 4 * 1024 * 1024;
+const VISION_MAX_BYTES = 5 * 1024 * 1024;
 const IMAGE_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 export function createAiProxy(forward, {
@@ -60,12 +60,21 @@ export function createAiProxy(forward, {
     if (active >= 2) return reply(429, { error: 'Another request is running. Please retry.' });
     active++;
     let upstreamAttempted = false;
+    const abortController = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) abortController.abort();
+    };
+    res.on('close', onClose);
     try {
       const chunks = [];
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > VISION_MAX_BYTES) return reply(413, { error: 'Request too large.' });
+        if (size > VISION_MAX_BYTES) {
+          reply(413, { error: 'Request too large.' });
+          req.destroy();
+          return;
+        }
         chunks.push(chunk);
       }
       let body;
@@ -92,7 +101,10 @@ export function createAiProxy(forward, {
       recentAttempts.push(at);
       lastAttemptAt = new Date(at).toISOString();
       upstreamAttempted = true;
-      const result = await forward(body.text, { imageDataUrl, jsonObject });
+      const forwardOptions = { imageDataUrl, jsonObject };
+      const result = forward.length >= 3
+        ? await forward(body.text, forwardOptions, abortController.signal)
+        : await forward(body.text, forwardOptions);
       if (typeof result.answer !== 'string') {
         upstreamStatus = 'failed';
         return reply(result.status ?? 502, { error: 'AI request failed. Please retry.' });
@@ -104,6 +116,7 @@ export function createAiProxy(forward, {
       if (upstreamAttempted) upstreamStatus = 'failed';
       return reply(502, { error: 'AI connection unavailable. Please retry.' });
     } finally {
+      res.off('close', onClose);
       active--;
     }
   });
@@ -122,7 +135,7 @@ async function main() {
   if (typeof clientConfig.AI_PROXY_TOKEN !== 'string' || !/^[a-f0-9]{64}$/.test(clientConfig.AI_PROXY_TOKEN)) {
     throw new Error('Prepare the local development client token before starting the proxy.');
   }
-  const server = createAiProxy(async (text, options = {}) => {
+  const server = createAiProxy(async (text, options = {}, clientSignal) => {
     const input = options.imageDataUrl
       ? [{
           role: 'user',
@@ -139,19 +152,29 @@ async function main() {
       max_output_tokens: 4000,
       ...(options.jsonObject ? { text: { format: { type: 'json_object' } } } : {}),
     };
+    const timeoutSignal = AbortSignal.timeout(options.imageDataUrl ? 50000 : 35000);
+    const signal = clientSignal ? AbortSignal.any([timeoutSignal, clientSignal]) : timeoutSignal;
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.AI_API_KEY}` },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(options.imageDataUrl ? 50000 : 35000),
+      signal,
     });
-    if (!response.ok) return { status: [401, 403, 429].includes(response.status) ? response.status : 502 };
+    if (!response.ok) {
+      process.stderr.write(`[local_ai_proxy] upstream HTTP ${response.status}\n`);
+      return { status: [401, 403, 429].includes(response.status) ? response.status : 502 };
+    }
     const result = await response.json();
-    if (result.status === 'incomplete') return { status: 502 };
+    if (result.status === 'incomplete') {
+      process.stderr.write(`[local_ai_proxy] upstream incomplete (${result.incomplete_details?.reason ?? 'unknown'})\n`);
+      return { status: 502 };
+    }
     const answer = (result.output ?? []).flatMap((item) => item.type === 'message' ? (item.content ?? []) : [])
       .filter((item) => item.type === 'output_text').map((item) => item.text).join('');
     return answer ? { answer } : { status: 502 };
   }, { authToken: clientConfig.AI_PROXY_TOKEN, model: config.AI_MODEL });
+  server.requestTimeout = 30000;
+  server.headersTimeout = 15000;
   server.on('error', () => { process.stderr.write('Local AI proxy could not start.\n'); process.exitCode = 1; });
   server.listen(8787, '127.0.0.1', () => process.stdout.write('Local AI proxy ready on loopback port 8787.\n'));
 }

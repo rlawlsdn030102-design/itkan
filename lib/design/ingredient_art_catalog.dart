@@ -137,13 +137,36 @@ abstract final class IngredientArtCatalog {
     ];
     for (final brand in brands) {
       if (value.startsWith(brand)) {
-        // 서울우유 is both a brand and a complete product name.
-        value = brand == '서울우유'
-            ? '우유${value.substring(brand.length)}'
-            : value.substring(brand.length);
+        // 서울우유 is a complete milk name only when no other product noun follows.
+        if (brand == '서울우유') {
+          final rest = value.substring(brand.length);
+          const nonMilkProducts = [
+            '치즈',
+            '요거트',
+            '요구르트',
+            '버터',
+            '생크림',
+            '휘핑크림',
+            '두유',
+            '커피',
+            '주스',
+            '아이스크림',
+            '초콜릿',
+            '초코',
+            '빵',
+            '케이크',
+            '연유',
+            '분유',
+          ];
+          final isOtherProduct = nonMilkProducts.any(rest.contains);
+          value = isOtherProduct ? rest : '우유$rest';
+        } else {
+          value = value.substring(brand.length);
+        }
         break;
       }
     }
+    const eggGrades = {'특란', '대란', '중란', '소란', '왕란'};
     const modifiers = [
       '국내산',
       '국산',
@@ -165,16 +188,22 @@ abstract final class IngredientArtCatalog {
       '대란',
       '중란',
       '소란',
+      '왕란',
     ];
     var changed = true;
     while (changed) {
       changed = false;
       for (final modifier in modifiers) {
-        if (value.startsWith(modifier)) {
+        if (eggGrades.contains(modifier) && value == modifier) {
+          value = '달걀';
+          changed = false;
+          break;
+        }
+        if (value.startsWith(modifier) && value.length > modifier.length) {
           value = value.substring(modifier.length);
           changed = true;
         }
-        if (value.endsWith(modifier)) {
+        if (value.endsWith(modifier) && value.length > modifier.length) {
           value = value.substring(0, value.length - modifier.length);
           changed = true;
         }

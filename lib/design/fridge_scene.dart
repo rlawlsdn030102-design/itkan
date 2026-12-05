@@ -626,7 +626,9 @@ class _PantryDoorState extends State<PantryDoor>
     if (_opening) return;
     _opening = true;
     if (!MediaQuery.disableAnimationsOf(context)) await _controller.forward();
-    if (mounted) widget.onOpen();
+    if (mounted) {
+      widget.onOpen();
+    }
   }
 
   @override

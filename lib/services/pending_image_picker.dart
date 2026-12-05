@@ -243,11 +243,20 @@ class PendingImagePicker {
         prefs = await SharedPreferences.getInstance();
         if (!await prefs.setString(
           preferenceKey,
-          jsonEncode({'request': request.toJson()}),
+          jsonEncode({
+            'request': request.toJson(),
+            'createdAt': DateTime.now().millisecondsSinceEpoch,
+          }),
         )) {
           throw StateError('작성 중인 내용을 보관하지 못했어요.');
         }
-        await _device.invokeMethod<void>('beginImagePick');
+        try {
+          await _device.invokeMethod<void>('beginImagePick');
+        } on MissingPluginException {
+          // Non-Android or test hosts without native device channel.
+        } on PlatformException {
+          // Proceed with picker even if auxiliary status tracking fails.
+        }
       }
       // On Android resizing inside the picker can leave a second, unreturned
       // gallery copy in the cache. Read the single original copy instead.
@@ -268,10 +277,19 @@ class PendingImagePicker {
       return await read(image);
     } finally {
       try {
-        if (image != null) await _deleteReturnedFile(image.path);
-        if (prefs != null) await prefs.remove(preferenceKey);
+        if (image != null) {
+          try {
+            await _deleteReturnedFile(image.path);
+          } catch (_) {
+            // Do not prevent pending preference cleanup.
+          }
+        }
       } finally {
-        _active = false;
+        try {
+          if (prefs != null) await prefs.remove(preferenceKey);
+        } finally {
+          _active = false;
+        }
       }
     }
   }
@@ -295,11 +313,26 @@ class PendingImagePicker {
       final cached = saved?['cacheFile'] as String?;
       var result = await _lostResult();
       if (saved != null && cached == null && result.isEmpty) {
+        final createdAt = saved['createdAt'] as int?;
+        final isExpired =
+            createdAt != null &&
+            DateTime.now().millisecondsSinceEpoch - createdAt >
+                const Duration(minutes: 10).inMilliseconds;
         // Android may recreate Flutter underneath the picker. Even after
         // onActivityResult the plugin copies the selected URI on a worker.
         // An empty plugin response alone never proves a selection was cancelled.
-        retainPending = true;
-        var outcome = await _device.invokeMethod<String>('imagePickerResult');
+        retainPending = !isExpired;
+        Future<String?> readOutcome() async {
+          try {
+            return await _device.invokeMethod<String>('imagePickerResult');
+          } on MissingPluginException {
+            return null;
+          } on PlatformException {
+            return null;
+          }
+        }
+
+        var outcome = await readOutcome();
         for (
           var attempt = 0;
           attempt < 3 && outcome == null && isForeground();
@@ -307,7 +340,7 @@ class PendingImagePicker {
         ) {
           await Future<void>.delayed(const Duration(milliseconds: 150));
           if (isForeground()) {
-            outcome = await _device.invokeMethod<String>('imagePickerResult');
+            outcome = await readOutcome();
           }
         }
         if (outcome == 'selected') {
@@ -319,8 +352,17 @@ class PendingImagePicker {
             await Future<void>.delayed(const Duration(milliseconds: 250));
             if (isForeground()) result = await _lostResult();
           }
+          // If the full 30s foreground wait exhausted with nothing returned,
+          // clear the stranded pending record so future picks aren't locked out.
+          if (result.isEmpty && isForeground()) {
+            retainPending = false;
+            return null;
+          }
         }
-        if (result.isEmpty && outcome != 'cancelled') return null;
+        if (result.isEmpty && outcome != 'cancelled') {
+          if (isExpired) retainPending = false;
+          return null;
+        }
         retainPending = false;
       }
       final files =

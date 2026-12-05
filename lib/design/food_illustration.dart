@@ -318,17 +318,23 @@ class _CategoryArt extends StatelessWidget {
                 Icon(icon, size: size * .42, color: const Color(0xFF20513C)),
                 if (size >= 55)
                   Flexible(
-                    child: Text(
-                      category == '기타'
-                          ? (name.isEmpty ? '재료' : name)
-                          : category,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: size < 80 ? 9 : 11,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF1A2E25),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: size - 8),
+                        child: Text(
+                          category == '기타'
+                              ? (name.isEmpty ? '재료' : name)
+                              : category,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: size < 80 ? 9 : 11,
+                            fontWeight: FontWeight.w600,
+                            color: const Color(0xFF1A2E25),
+                          ),
+                        ),
                       ),
                     ),
                   ),

@@ -45,9 +45,9 @@ class InventoryStore extends ChangeNotifier {
   DateTime get now => _clock();
   bool get isInitialized => _db != null;
   bool get canUndo =>
-      _history.isNotEmpty &&
-      !_history.first.undone &&
-      _history.first.action != 'undo';
+      history.isNotEmpty &&
+      !history.first.undone &&
+      history.first.action != 'undo';
   Map<String, dynamic>? get cookingSession => _cookingSession == null
       ? null
       : Map<String, dynamic>.from(
@@ -146,6 +146,10 @@ class InventoryStore extends ChangeNotifier {
         });
       }
       await _reload();
+      if (_disposed) {
+        await _db?.close();
+        _db = null;
+      }
     } catch (_) {
       await _db?.close();
       _db = null;
@@ -251,6 +255,7 @@ class InventoryStore extends ChangeNotifier {
     String? requestId,
     Map<String, dynamic>? completedSession,
     InventoryChange? reversing,
+    List<InventoryChange>? reversingMany,
     String? receiptDigest,
     String? confirmedReceiptChangeId,
   }) async {
@@ -334,12 +339,16 @@ class InventoryStore extends ChangeNotifier {
           'payload': jsonEncode(batch.toJson()),
         }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
-      if (reversing != null) {
+      final toReverse = <InventoryChange>[
+        ?reversing,
+        ...?reversingMany,
+      ];
+      for (final reversed in toReverse) {
         await txn.update(
           'changes',
-          {'payload': jsonEncode(reversing.withUndone().toJson())},
+          {'payload': jsonEncode(reversed.withUndone().toJson())},
           where: 'mode = ? AND id = ?',
-          whereArgs: [_mode, reversing.id],
+          whereArgs: [_mode, reversed.id],
         );
       }
       await txn.insert('changes', {
@@ -487,7 +496,7 @@ class InventoryStore extends ChangeNotifier {
           revision: previous.revision + 1,
         ),
       ],
-      label: '${batch.name} ${moved ? '보관 위치 이동' : '정보 수정'}',
+      label: '${batch.name.trim()} ${moved ? '보관 위치 이동' : '정보 수정'}',
       action: moved ? 'move' : 'update',
       source: source,
       requestId: requestId,
@@ -499,7 +508,9 @@ class InventoryStore extends ChangeNotifier {
     String source = 'manual',
     String? requestId,
     int? expectedRevision,
+    bool? expectedDemo,
   }) => _serial(() async {
+    _checkMode(expectedDemo);
     if (await _alreadyApplied(requestId)) return;
     final previous = _find(id);
     if (expectedRevision != null && previous.revision != expectedRevision) {
@@ -522,7 +533,9 @@ class InventoryStore extends ChangeNotifier {
     String source = 'manual',
     String? requestId,
     int? expectedRevision,
+    bool? expectedDemo,
   }) => _serial(() async {
+    _checkMode(expectedDemo);
     if (await _alreadyApplied(requestId)) return;
     final previous = _find(id);
     if (expectedRevision != null && previous.revision != expectedRevision) {
@@ -558,7 +571,9 @@ class InventoryStore extends ChangeNotifier {
     Map<String, double> usage, {
     String source = 'cooking',
     String? requestId,
+    bool? expectedDemo,
   }) => _serial(() async {
+    _checkMode(expectedDemo);
     if (await _alreadyApplied(requestId)) return;
     await _applyUsage(usage, source: source, requestId: requestId);
   });
@@ -690,7 +705,12 @@ class InventoryStore extends ChangeNotifier {
     );
   });
 
-  Future<void> undo(String changeId, {String? requestId}) => _serial(() async {
+  Future<void> undo(
+    String changeId, {
+    String? requestId,
+    bool? expectedDemo,
+  }) => _serial(() async {
+    _checkMode(expectedDemo);
     if (await _alreadyApplied(requestId)) return;
     if (!canUndo || _history.first.id != changeId) {
       throw StateError('후속 변경이 없는 가장 최근 작업만 되돌릴 수 있습니다.');
@@ -734,6 +754,84 @@ class InventoryStore extends ChangeNotifier {
     );
   });
 
+  /// Atomically undo a consecutive LIFO chain of most-recent changes (e.g.,
+  /// multi-step assistant plans) without leaving half-reverted inventory.
+  /// [changeIds] are passed in execution order (oldest first, newest last).
+  Future<void> undoMany(
+    List<String> changeIds, {
+    String? requestId,
+    bool? expectedDemo,
+  }) => _serial(() async {
+    _checkMode(expectedDemo);
+    if (changeIds.isEmpty) return;
+    if (await _alreadyApplied(requestId)) return;
+    final ordered = changeIds.reversed.toList();
+    if (_history.length < ordered.length) {
+      throw StateError('후속 변경이 없는 가장 최근 작업만 되돌릴 수 있습니다.');
+    }
+    final changes = <InventoryChange>[];
+    for (var i = 0; i < ordered.length; i++) {
+      final change = _history[i];
+      if (change.id != ordered[i] || change.action == 'undo' || change.undone) {
+        throw StateError('후속 변경이 없는 가장 최근 작업만 되돌릴 수 있습니다.');
+      }
+      changes.add(change);
+    }
+    final working = <String, InventoryBatch>{
+      for (final b in _batches) b.id: b,
+    };
+    final initialCurrent = <String, InventoryBatch>{};
+    final highestRevision = <String, int>{};
+    final touchedIds = <String>{};
+    for (final change in changes) {
+      final afterById = {for (final b in change.after) b.id: b};
+      final beforeById = {for (final b in change.before) b.id: b};
+      for (final id in {...beforeById.keys, ...afterById.keys}) {
+        final current = working[id];
+        final expected = afterById[id];
+        if ((current == null) != (expected == null) ||
+            (current != null && !current.hasSameSnapshot(expected!))) {
+          throw StateError('현재 재고가 저장 당시와 달라 되돌릴 수 없습니다.');
+        }
+        if (touchedIds.add(id) && current != null) {
+          initialCurrent[id] = current;
+        }
+        final rev = current?.revision ?? expected?.revision ?? 0;
+        if (rev > (highestRevision[id] ?? 0)) highestRevision[id] = rev;
+      }
+      for (final id in afterById.keys) {
+        working.remove(id);
+      }
+      for (final b in change.before) {
+        working[b.id] = b;
+      }
+    }
+    final beforeList = initialCurrent.values.toList();
+    final restoredList = <InventoryBatch>[];
+    for (final id in touchedIds) {
+      final target = working[id];
+      if (target != null) {
+        restoredList.add(
+          target.copyWith(
+            updatedAt: _clock(),
+            revision: (highestRevision[id] ?? target.revision) + 1,
+          ),
+        );
+      }
+    }
+    await _write(
+      before: beforeList,
+      after: restoredList,
+      label: changes.length == 1
+          ? '${changes.first.label} 되돌리기'
+          : '복합 작업 ${changes.length}건 되돌리기',
+      action: 'undo',
+      source: 'manual',
+      requestId: requestId,
+      reversingMany: changes,
+    );
+  });
+
   Future<void> setDemoMode(bool demo) => _serial(() async {
     await _database.insert('settings', {
       'key': 'mode',
@@ -744,71 +842,93 @@ class InventoryStore extends ChangeNotifier {
     await _reload();
   });
 
-  Future<void> resetDemo({String? requestId}) => _serial(() async {
-    if (requestId != null &&
-        (await _database.query(
-          'requests',
-          where: 'mode = ? AND request_id = ?',
-          whereArgs: ['demo', requestId],
-        )).isNotEmpty) {
-      return;
-    }
-    await _database.transaction((txn) async {
-      for (final table in [
-        'inventory',
-        'changes',
-        'requests',
-        'sessions',
-        'receipt_approvals',
-      ]) {
-        await txn.delete(table, where: 'mode = ?', whereArgs: ['demo']);
-      }
-      for (final batch in demoInventory(_clock())) {
-        await txn.insert('inventory', {
-          'mode': 'demo',
-          'id': batch.id,
-          'payload': jsonEncode(batch.toJson()),
+  Future<void> resetDemo({String? requestId, bool switchToDemo = true}) =>
+      _serial(() async {
+        if (requestId != null &&
+            (await _database.query(
+              'requests',
+              where: 'mode = ? AND request_id = ?',
+              whereArgs: ['demo', requestId],
+            )).isNotEmpty) {
+          return;
+        }
+        await _database.transaction((txn) async {
+          for (final table in [
+            'inventory',
+            'changes',
+            'requests',
+            'sessions',
+            'receipt_approvals',
+          ]) {
+            await txn.delete(table, where: 'mode = ?', whereArgs: ['demo']);
+          }
+          for (final batch in demoInventory(_clock())) {
+            await txn.insert('inventory', {
+              'mode': 'demo',
+              'id': batch.id,
+              'payload': jsonEncode(batch.toJson()),
+            });
+          }
+          if (requestId != null) {
+            await txn.insert('requests', {
+              'mode': 'demo',
+              'request_id': requestId,
+            });
+          }
+          if (switchToDemo) {
+            await txn.insert('settings', {
+              'key': 'mode',
+              'value': 'demo',
+            }, conflictAlgorithm: ConflictAlgorithm.replace);
+          }
         });
-      }
-      if (requestId != null) {
-        await txn.insert('requests', {'mode': 'demo', 'request_id': requestId});
-      }
-      await txn.insert('settings', {
-        'key': 'mode',
-        'value': 'demo',
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-    });
-    _isDemo = true;
-    AssistantMemory.instance.clear();
-    AssistantMemory.instance.syncMode(true);
-    await _reload();
-  });
+        if (switchToDemo) {
+          _isDemo = true;
+          AssistantMemory.instance.clear();
+          AssistantMemory.instance.syncMode(true);
+        } else if (_isDemo) {
+          AssistantMemory.instance.clear();
+        }
+        await _reload();
+      });
 
   /// Irreversible deletion of this mode's stock, audit history, requests and
   /// cooking session. The other mode is untouched. UI must confirm twice.
-  Future<void> clearAll({String? requestId}) => _serial(() async {
-    if (await _alreadyApplied(requestId)) return;
-    await _database.transaction((txn) async {
-      for (final table in [
-        'inventory',
-        'changes',
-        'requests',
-        'sessions',
-        'receipt_approvals',
-      ]) {
-        await txn.delete(table, where: 'mode = ?', whereArgs: [_mode]);
-      }
-      // Only an opaque operation token remains when supplied, preventing a
-      // repeated delete event from erasing newly entered data after this wipe.
-      if (requestId != null) {
-        await txn.insert('requests', {'mode': _mode, 'request_id': requestId});
-      }
-    });
-    AssistantMemory.instance.clear();
-    await _reload();
-  });
+  Future<void> clearAll({String? requestId, bool? expectedDemo}) =>
+      _serial(() async {
+        _checkMode(expectedDemo);
+        if (await _alreadyApplied(requestId)) return;
+        await _database.transaction((txn) async {
+          for (final table in [
+            'inventory',
+            'changes',
+            'requests',
+            'sessions',
+            'receipt_approvals',
+          ]) {
+            await txn.delete(table, where: 'mode = ?', whereArgs: [_mode]);
+          }
+          // Only an opaque operation token remains when supplied, preventing a
+          // repeated delete event from erasing newly entered data after this wipe.
+          if (requestId != null) {
+            await txn.insert('requests', {
+              'mode': _mode,
+              'request_id': requestId,
+            });
+          }
+        });
+        AssistantMemory.instance.clear();
+        await _reload();
+      });
 
   Future<void> close() async {
+    if (_initializing != null && _db == null) {
+      try {
+        await _initializing;
+      } catch (_) {
+        // Initialization may have failed; still proceed to cleanup.
+      }
+    }
     await _queue;
     await _db?.close();
     _db = null;

@@ -96,9 +96,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
   final cards = <_AssistantCard>[];
   bool busy = false,
       listening = false,
+      _startingListen = false,
       voiceInput = false,
       readAloud = true,
       useAi = false;
+  bool _lastCookingActive = false;
   static const _aiPreference = 'assistant_ai_interpretation_enabled';
   late final Future<void> _privacyReady;
   SharedPreferences? _preferences;
@@ -138,6 +140,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
     if (service.ai.isLoopbackProxy) {
       _loadAiStatus();
     }
+    _lastCookingActive = hasActiveCookingSession;
     memoryRevision = service.memory.revision;
     widget.store.addListener(syncConversation);
     if (widget.selectedBatchId != null) {
@@ -153,7 +156,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
     widget.store.removeListener(syncConversation);
     speech.cancel();
     tts.stop().catchError((_) => null);
-    service.dispose();
+    if (widget.aiService == null) {
+      service.dispose();
+    }
     shopping.dispose();
     input.dispose();
     inputFocus.dispose();
@@ -234,15 +239,24 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   void syncConversation() {
     service.memory.syncMode(widget.store.isDemo);
-    if (!mounted || memoryRevision == service.memory.revision) return;
-    memoryRevision = service.memory.revision;
-    setState(() {
-      cards.clear();
-      selectedRecipe = null;
-      input.clear();
-      error = null;
-      failedInput = null;
-    });
+    if (!mounted) return;
+    if (memoryRevision != service.memory.revision) {
+      memoryRevision = service.memory.revision;
+      _lastCookingActive = hasActiveCookingSession;
+      setState(() {
+        cards.clear();
+        selectedRecipe = null;
+        input.clear();
+        error = null;
+        failedInput = null;
+      });
+      return;
+    }
+    final cookingNow = hasActiveCookingSession;
+    if (cookingNow != _lastCookingActive) {
+      _lastCookingActive = cookingNow;
+      setState(() {});
+    }
   }
 
   void rememberReply(String text) {
@@ -276,7 +290,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
   Future<void> read(String value) async {
     try {
       await tts.stop();
+      if (!mounted) return;
       await tts.setLanguage('ko-KR');
+      if (!mounted) return;
       await tts.speak(value.length > 500 ? value.substring(0, 500) : value);
     } catch (_) {
       if (mounted) setState(() => error = '음성 안내를 사용할 수 없어 화면에 표시합니다.');
@@ -284,13 +300,16 @@ class _AssistantScreenState extends State<AssistantScreen> {
   }
 
   Future<void> listen() async {
+    if (_startingListen) return;
     if (listening) {
       await speech.stop();
       if (mounted) setState(() => listening = false);
       return;
     }
+    _startingListen = true;
     try {
       await tts.stop();
+      if (!mounted) return;
       final available = await speech.initialize(
         onError: (_) {
           if (mounted) {
@@ -332,6 +351,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
           error = '음성 연결 실패. 글로 명령을 입력해주세요.';
         });
       }
+    } finally {
+      _startingListen = false;
     }
   }
 
@@ -358,23 +379,23 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final previous = cards.lastOrNull;
       if (previous != null &&
           !previous.closed &&
-          previous.lightCommand?.intent == AssistantIntent.recipeShopping) {
-        previous.closed = true;
-        if (previous.choosingShoppingRecipe) {
-          final index = AssistantService.recipeChoiceNumber(text);
-          final choice = index == null
-              ? previous.recipes.where((r) => r.title == text).singleOrNull
-              : recipeAt(previous.recipes, index);
-          if (choice != null) {
-            service.memory.remember('user', text);
-            await prepareRecipeShopping(choice, text, voice || previous.voice);
-            return;
-          }
-          if (index != null) {
-            service.memory.remember('user', text);
-            askShoppingRecipe(previous.recipes, text, voice || previous.voice);
-            return;
-          }
+          previous.lightCommand?.intent == AssistantIntent.recipeShopping &&
+          previous.choosingShoppingRecipe) {
+        final index = AssistantService.recipeChoiceNumber(text);
+        final choice = index == null
+            ? previous.recipes.where((r) => r.title == text).singleOrNull
+            : recipeAt(previous.recipes, index);
+        if (choice != null) {
+          previous.closed = true;
+          service.memory.remember('user', text);
+          await prepareRecipeShopping(choice, text, voice || previous.voice);
+          return;
+        }
+        if (index != null) {
+          previous.closed = true;
+          service.memory.remember('user', text);
+          askShoppingRecipe(previous.recipes, text, voice || previous.voice);
+          return;
         }
       }
       if (AssistantService.isMultiItemIntake(text)) {
@@ -405,12 +426,19 @@ class _AssistantScreenState extends State<AssistantScreen> {
       final simpleCooking = local.intent.name.startsWith('cooking');
       if (!simpleCooking && AssistantService.looksLikeMultiStep(text)) {
         setState(() => progress = '복합 요청을 단계별 실행 계획으로 정리하고 있어요…');
-        final plan = await service.planMultiStep(
-          text,
-          useAi: useAi,
-          recipe: hasActiveCookingSession ? null : selectedRecipe,
-          recipeStep: selectedRecipeStep,
-        );
+        AssistantActionPlan? plan;
+        try {
+          plan = await service.planMultiStep(
+            text,
+            useAi: useAi,
+            recipe: hasActiveCookingSession ? null : selectedRecipe,
+            recipeStep: selectedRecipeStep,
+          );
+        } on FormatException {
+          // Fall back to single-command interpretation when a multi-step
+          // heuristic matches a sentence that AI prefers as a single command.
+          plan = null;
+        }
         checkRequestContext();
         if (plan != null && plan.steps.length >= 2) {
           service.memory.remember('user', text);
@@ -492,15 +520,31 @@ class _AssistantScreenState extends State<AssistantScreen> {
           );
         }
       case AssistantIntent.create:
-        if (RegExp(r'\d+(?:\.\d+)?\s*(kg|ml|g|L|개|팩)').allMatches(text).length >
+        if (RegExp(
+                  r'\d+(?:\.\d+)?\s*(kg|ml|g|L|개|팩|봉|병|캔)',
+                ).allMatches(text).length >
                 1 ||
             RegExp(r',|그리고|하고').hasMatch(text)) {
+          final previousContext = service.requestContext;
+          final mode = widget.store.isDemo;
           await Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) =>
                   VoiceScreen(store: widget.store, initialText: text),
             ),
           );
+          if (!mounted) return;
+          service.memory.syncMode(widget.store.isDemo);
+          if (mode == widget.store.isDemo) {
+            addCard(
+              _AssistantCard(
+                previousContext == service.requestContext
+                    ? '재료 등록 화면에서 돌아왔어요. 재고는 바뀌지 않았어요. 다른 요청도 이어서 말씀해주세요.'
+                    : '재료 등록 화면에서 돌아왔어요. 바뀐 재고를 기준으로 이어서 도와드릴게요.',
+                original: text,
+              ),
+            );
+          }
           return;
         }
         final prepared = service.prepare(c, text);
@@ -693,7 +737,11 @@ class _AssistantScreenState extends State<AssistantScreen> {
       if (mounted) setState(() {});
       if (card.voice && readAloud) await read(text);
     } catch (e) {
-      card.text = e.toString();
+      card.closed = true;
+      card.text = e
+          .toString()
+          .replaceFirst('Bad state: ', '')
+          .replaceFirst('FormatException: ', '');
       if (mounted) setState(() {});
     }
   }
@@ -736,185 +784,191 @@ class _AssistantScreenState extends State<AssistantScreen> {
         plan.isDemo == widget.store.isDemo &&
         plan.memoryRevision == service.memory.revision;
 
-    for (var i = 0; i < selectedSteps.length; i++) {
-      if (!planActive()) return;
-      final step = selectedSteps[i];
-      final cmd = step.command;
-      setState(() {
-        progress = '${i + 1}/${selectedSteps.length}단계 실행 중: ${step.title}';
-      });
-      try {
-        switch (cmd.intent) {
-          case AssistantIntent.consume:
-          case AssistantIntent.discard:
-          case AssistantIntent.update:
-          case AssistantIntent.move:
-          case AssistantIntent.create:
-            final prepared = service.prepare(cmd, plan.originalText);
-            if (!prepared.canExecute) {
-              results.add(
-                '${i + 1}. ${step.title} — 확인 필요: ${prepared.clarification ?? '추가 정보가 필요해요.'}',
-              );
-              pausedProposal = prepared;
-              paused = true;
-              break;
-            }
-            final msg = await service.execute(prepared, approved: true);
-            if (!planActive()) return;
-            final historyId = widget.store.history.firstOrNull?.id;
-            if (historyId != null) undoIds.add(historyId);
-            results.add('${i + 1}. $msg');
-          case AssistantIntent.recommend:
-            final prefs = await SharedPreferences.getInstance();
-            final defaults = await CookingPreferences.load(
-              isDemo: widget.store.isDemo,
-            );
-            if (!planActive()) return;
-            final allergies = prefs.getStringList('allergies') ?? [];
-            AssistantCommand conditions;
-            try {
-              conditions = service.recommendationConditions(
-                cmd,
-                defaultPreferences: defaults.preferences,
-                defaultEquipment: defaults.equipment,
-              );
-            } on StateError {
-              conditions = AssistantCommand(
-                intent: AssistantIntent.recommend,
-                servings: cmd.servings,
-                maxMinutes: cmd.maxMinutes,
-                preferences: cmd.preferences.isNotEmpty
-                    ? cmd.preferences
-                    : defaults.preferences,
-                equipment: cmd.equipment.isNotEmpty
-                    ? cmd.equipment
-                    : defaults.equipment,
-                excludedIngredients: cmd.excludedIngredients,
-              );
-            }
-            final recipes = service.ai.isConfigured
-                ? await service.ai.recommend(
-                    widget.store.activeBatches,
-                    allergies: allergies,
-                    servings: conditions.servings,
-                    maxMinutes: conditions.maxMinutes,
-                    preferences: conditions.preferences,
-                    equipment: conditions.equipment,
-                    excludedIngredients: conditions.excludedIngredients,
-                    selectedBatchIds: conditions.batchIds.isEmpty
-                        ? null
-                        : conditions.batchIds.toSet(),
-                  )
-                : AiService.demoRecipes
-                      .where((r) => !AiService.hasDeclaredAllergen(r, allergies))
-                      .toList();
-            if (!planActive()) return;
-            service.memory.recommendation = conditions;
-            AssistantService.lastRecipes = recipes;
-            recommendedRecipes = recipes;
-            if (recipes.isNotEmpty) {
-              selectedRecipe = recipes.first;
-              service.selectRecipe(recipes.first);
-              results.add(
-                '${i + 1}. 요리 추천 완료: ${recipes.map((r) => r.title).join(', ')}',
-              );
-            } else {
-              results.add('${i + 1}. 조건에 맞는 추천 요리가 없어요.');
-            }
-          case AssistantIntent.recipeShopping:
-            final recommendations = service.memory.recipes;
-            final currentSelected =
-                service.memory.selectedRecipe ?? selectedRecipe;
-            final choices = <String, Recipe>{
-              for (final r in recommendations) r.id: r,
-              ?currentSelected?.id: ?currentSelected,
-            }.values.toList();
-            final target = cmd.recipeIndex != null
-                ? recipeAt(recommendations, cmd.recipeIndex!)
-                : cmd.item.isNotEmpty
-                ? choices.where((r) => r.title == cmd.item).singleOrNull
-                : currentSelected ?? recommendations.firstOrNull;
-            if (target == null) {
-              results.add('${i + 1}. 장보기에 담을 요리를 찾지 못해 건너뛰었어요.');
-            } else {
-              await shopping.reload();
-              if (!planActive()) return;
-              final previousUndo = shopping.undoRevision;
-              final result = await shopping.addRecipeToPlan(
-                target,
-                onlyIfMissing: true,
-              );
-              if (!planActive()) return;
-              shoppingRecipe = target;
-              shoppingResult = result;
-              if (previousUndo != shopping.undoRevision) {
-                shoppingUndoRev = shopping.undoRevision;
+    shopping.beginUndoChain();
+    try {
+      for (var i = 0; i < selectedSteps.length; i++) {
+        if (!planActive()) return;
+        final step = selectedSteps[i];
+        final cmd = step.command;
+        setState(() {
+          progress = '${i + 1}/${selectedSteps.length}단계 실행 중: ${step.title}';
+        });
+        try {
+          switch (cmd.intent) {
+            case AssistantIntent.consume:
+            case AssistantIntent.discard:
+            case AssistantIntent.update:
+            case AssistantIntent.move:
+            case AssistantIntent.create:
+              final prepared = service.prepare(cmd, plan.originalText);
+              if (!prepared.canExecute) {
+                results.add(
+                  '${i + 1}. ${step.title} — 확인 필요: ${prepared.clarification ?? '추가 정보가 필요해요.'}',
+                );
+                pausedProposal = prepared;
+                paused = true;
+                break;
               }
-              results.add(
-                '${i + 1}. ${recipeShoppingText(target, result).replaceAll('\n', ' · ')}',
-              );
-            }
-          case AssistantIntent.shopping:
-            if (cmd.item.trim().isEmpty) {
-              results.add('${i + 1}. 장볼 재료 이름이 비어 있어 건너뛰었어요.');
-            } else {
-              final previousUndo = shopping.undoRevision;
-              await shopping.addManual(
-                cmd.item,
-                quantity: cmd.quantity,
-                unit: cmd.unit ?? '',
-              );
+              final msg = await service.execute(prepared, approved: true);
               if (!planActive()) return;
-              if (previousUndo != shopping.undoRevision) {
-                shoppingUndoRev = shopping.undoRevision;
-              }
-              results.add(
-                '${i + 1}. ${cmd.item}${cmd.quantity == null ? '' : ' ${formatQuantity(cmd.quantity!)}${cmd.unit ?? ''}'} 장보기 추가 완료',
-              );
-            }
-          case AssistantIntent.search:
-            final found = service.search(cmd);
-            results.add(
-              '${i + 1}. 재고 조회: ${found.isEmpty ? '일치하는 재료 없음' : found.map((b) => '${b.name} ${b.quantityLabel}').join(', ')}',
-            );
-          case AssistantIntent.expiring:
-            final soon = service.expiring(cmd.days);
-            results.add(
-              '${i + 1}. 소비기한 임박(${cmd.days}일 이내): ${soon.isEmpty ? '없음' : soon.map((b) => '${b.name}(${b.expiryLabel()})').join(', ')}',
-            );
-          case AssistantIntent.coach:
-            final question = cmd.question.isEmpty ? step.title : cmd.question;
-            if (service.ai.isConfigured) {
+              final historyId = widget.store.history.firstOrNull?.id;
+              if (historyId != null) undoIds.add(historyId);
+              results.add('${i + 1}. $msg');
+            case AssistantIntent.recommend:
               final prefs = await SharedPreferences.getInstance();
               final defaults = await CookingPreferences.load(
                 isDemo: widget.store.isDemo,
               );
               if (!planActive()) return;
-              final answer = await service.converse(
-                question,
-                recipe: selectedRecipe,
-                step: selectedRecipeStep,
-                allergies: prefs.getStringList('allergies') ?? [],
-                preferences: defaults.preferences,
-                equipment: defaults.equipment,
-              );
+              final allergies = prefs.getStringList('allergies') ?? [];
+              AssistantCommand conditions;
+              try {
+                conditions = service.recommendationConditions(
+                  cmd,
+                  defaultPreferences: defaults.preferences,
+                  defaultEquipment: defaults.equipment,
+                );
+              } on StateError {
+                conditions = AssistantCommand(
+                  intent: AssistantIntent.recommend,
+                  servings: cmd.servings,
+                  maxMinutes: cmd.maxMinutes,
+                  preferences: cmd.preferences.isNotEmpty
+                      ? cmd.preferences
+                      : defaults.preferences,
+                  equipment: cmd.equipment.isNotEmpty
+                      ? cmd.equipment
+                      : defaults.equipment,
+                  excludedIngredients: cmd.excludedIngredients,
+                );
+              }
+              final recipes = service.ai.isConfigured
+                  ? await service.ai.recommend(
+                      widget.store.activeBatches,
+                      allergies: allergies,
+                      servings: conditions.servings,
+                      maxMinutes: conditions.maxMinutes,
+                      preferences: conditions.preferences,
+                      equipment: conditions.equipment,
+                      excludedIngredients: conditions.excludedIngredients,
+                      selectedBatchIds: conditions.batchIds.isEmpty
+                          ? null
+                          : conditions.batchIds.toSet(),
+                    )
+                  : AiService.demoRecipes
+                        .where((r) => !AiService.hasDeclaredAllergen(r, allergies))
+                        .toList();
               if (!planActive()) return;
-              results.add('${i + 1}. $answer');
-            } else {
-              results.add('${i + 1}. 요리 질문은 AI 연결 후 답변할 수 있어요.');
-            }
-          default:
-            results.add('${i + 1}. ${step.title} (건너뜀)');
+              service.memory.recommendation = conditions;
+              AssistantService.lastRecipes = recipes;
+              recommendedRecipes = recipes;
+              selectedRecipe = null;
+              if (recipes.isNotEmpty) {
+                selectedRecipe = recipes.first;
+                service.selectRecipe(recipes.first);
+                results.add(
+                  '${i + 1}. 요리 추천 완료: ${recipes.map((r) => r.title).join(', ')}',
+                );
+              } else {
+                results.add('${i + 1}. 조건에 맞는 추천 요리가 없어요.');
+              }
+            case AssistantIntent.recipeShopping:
+              final recommendations = service.memory.recipes;
+              final currentSelected =
+                  service.memory.selectedRecipe ?? selectedRecipe;
+              final choices = <String, Recipe>{
+                for (final r in recommendations) r.id: r,
+                ?currentSelected?.id: ?currentSelected,
+              }.values.toList();
+              final target = cmd.recipeIndex != null
+                  ? recipeAt(recommendations, cmd.recipeIndex!)
+                  : cmd.item.isNotEmpty
+                  ? choices.where((r) => r.title == cmd.item).singleOrNull
+                  : currentSelected ?? recommendations.firstOrNull;
+              if (target == null) {
+                results.add('${i + 1}. 장보기에 담을 요리를 찾지 못해 건너뛰었어요.');
+              } else {
+                await shopping.reload();
+                if (!planActive()) return;
+                final previousUndo = shopping.undoRevision;
+                final result = await shopping.addRecipeToPlan(
+                  target,
+                  onlyIfMissing: true,
+                );
+                if (!planActive()) return;
+                shoppingRecipe = target;
+                shoppingResult = result;
+                if (previousUndo != shopping.undoRevision) {
+                  shoppingUndoRev = shopping.undoRevision;
+                }
+                results.add(
+                  '${i + 1}. ${recipeShoppingText(target, result).replaceAll('\n', ' · ')}',
+                );
+              }
+            case AssistantIntent.shopping:
+              if (cmd.item.trim().isEmpty) {
+                results.add('${i + 1}. 장볼 재료 이름이 비어 있어 건너뛰었어요.');
+              } else {
+                final previousUndo = shopping.undoRevision;
+                await shopping.addManual(
+                  cmd.item,
+                  quantity: cmd.quantity,
+                  unit: cmd.unit ?? '',
+                );
+                if (!planActive()) return;
+                if (previousUndo != shopping.undoRevision) {
+                  shoppingUndoRev = shopping.undoRevision;
+                }
+                results.add(
+                  '${i + 1}. ${cmd.item}${cmd.quantity == null ? '' : ' ${formatQuantity(cmd.quantity!)}${cmd.unit ?? ''}'} 장보기 추가 완료',
+                );
+              }
+            case AssistantIntent.search:
+              final found = service.search(cmd);
+              results.add(
+                '${i + 1}. 재고 조회: ${found.isEmpty ? '일치하는 재료 없음' : found.map((b) => '${b.name} ${b.quantityLabel}').join(', ')}',
+              );
+            case AssistantIntent.expiring:
+              final soon = service.expiring(cmd.days);
+              results.add(
+                '${i + 1}. 소비기한 임박(${cmd.days}일 이내): ${soon.isEmpty ? '없음' : soon.map((b) => '${b.name}(${b.expiryLabel()})').join(', ')}',
+              );
+            case AssistantIntent.coach:
+              final question = cmd.question.isEmpty ? step.title : cmd.question;
+              if (service.ai.isConfigured) {
+                final prefs = await SharedPreferences.getInstance();
+                final defaults = await CookingPreferences.load(
+                  isDemo: widget.store.isDemo,
+                );
+                if (!planActive()) return;
+                final answer = await service.converse(
+                  question,
+                  recipe: selectedRecipe,
+                  step: selectedRecipeStep,
+                  allergies: prefs.getStringList('allergies') ?? [],
+                  preferences: defaults.preferences,
+                  equipment: defaults.equipment,
+                );
+                if (!planActive()) return;
+                results.add('${i + 1}. $answer');
+              } else {
+                results.add('${i + 1}. 요리 질문은 AI 연결 후 답변할 수 있어요.');
+              }
+            default:
+              results.add('${i + 1}. ${step.title} (건너뜀)');
+          }
+        } catch (e) {
+          final message = e
+              .toString()
+              .replaceFirst('Bad state: ', '')
+              .replaceFirst('FormatException: ', '');
+          results.add('${i + 1}. ${step.title} — 실행 중단: $message');
+          paused = true;
         }
-      } catch (e) {
-        final message = e
-            .toString()
-            .replaceFirst('Bad state: ', '')
-            .replaceFirst('FormatException: ', '');
-        results.add('${i + 1}. ${step.title} — 실행 중단: $message');
-        paused = true;
+        if (paused) break;
       }
-      if (paused) break;
+    } finally {
+      shopping.endUndoChain();
     }
 
     if (!planActive()) return;
@@ -1060,7 +1114,12 @@ class _AssistantScreenState extends State<AssistantScreen> {
       if (card.voice && readAloud) await read(card.text);
     } catch (e) {
       if (!active()) return;
-      setState(() => card.text = e.toString());
+      setState(
+        () => card.text = e
+            .toString()
+            .replaceFirst('Bad state: ', '')
+            .replaceFirst('FormatException: ', ''),
+      );
     }
   }
 
@@ -1180,7 +1239,14 @@ class _AssistantScreenState extends State<AssistantScreen> {
     try {
       await action();
     } catch (e) {
-      if (mounted) setState(() => error = e.toString());
+      if (mounted) {
+        setState(
+          () => error = e
+              .toString()
+              .replaceFirst('Bad state: ', '')
+              .replaceFirst('FormatException: ', ''),
+        );
+      }
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -2035,26 +2101,42 @@ class _AssistantScreenState extends State<AssistantScreen> {
               child: const Text('취소'),
             ),
           ],
-          if (card.undoId != null)
+          if (card.undoId != null &&
+              widget.store.canUndo &&
+              widget.store.history.firstOrNull?.id == card.undoId)
             TextButton(
               onPressed: busy
                   ? null
                   : () => safely(() async {
-                      await widget.store.undo(card.undoId!);
+                      await widget.store.undo(
+                        card.undoId!,
+                        expectedDemo: widget.store.isDemo,
+                      );
                       card.undoId = null;
                       card.text += '\n변경을 되돌렸어요.';
                       rememberReply(card.text);
                     }),
               child: const Text('실행 취소'),
             ),
-          if (card.planUndoIds.isNotEmpty)
+          if (card.planUndoIds.isNotEmpty &&
+              widget.store.history.length >= card.planUndoIds.length &&
+              List.generate(
+                card.planUndoIds.length,
+                (idx) => widget.store.history[idx],
+              ).every((h) => !h.undone && h.action != 'undo') &&
+              List.generate(
+                card.planUndoIds.length,
+                (idx) => widget.store.history[idx].id,
+              ).join('|') ==
+                  card.planUndoIds.reversed.join('|'))
             TextButton(
               onPressed: busy
                   ? null
                   : () => safely(() async {
-                      for (final id in card.planUndoIds.reversed.toList()) {
-                        await widget.store.undo(id);
-                      }
+                      await widget.store.undoMany(
+                        card.planUndoIds,
+                        expectedDemo: widget.store.isDemo,
+                      );
                       card.planUndoIds.clear();
                       card.text += '\n재고 변경을 모두 되돌렸어요.';
                       rememberReply(card.text);
