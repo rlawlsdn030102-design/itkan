@@ -449,8 +449,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               original: text,
               voice: voice,
             ),
-            conversationText:
-                '실행 계획(${plan.steps.length}단계): ${plan.summary}',
+            conversationText: '실행 계획(${plan.steps.length}단계): ${plan.summary}',
           );
           if (mounted) setState(() => failedInput = null);
           return;
@@ -520,9 +519,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
           );
         }
       case AssistantIntent.create:
-        if (RegExp(
-                  r'\d+(?:\.\d+)?\s*(kg|ml|g|L|개|팩|봉|병|캔)',
-                ).allMatches(text).length >
+        if (RegExp(r'\d+(?:\.\d+)?\s*(kg|ml|g|L|개|팩|봉|병|캔)')
+                    .allMatches(text)
+                    .length >
                 1 ||
             RegExp(r',|그리고|하고').hasMatch(text)) {
           final previousContext = service.requestContext;
@@ -856,7 +855,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           : conditions.batchIds.toSet(),
                     )
                   : AiService.demoRecipes
-                        .where((r) => !AiService.hasDeclaredAllergen(r, allergies))
+                        .where(
+                          (r) => !AiService.hasDeclaredAllergen(r, allergies),
+                        )
                         .toList();
               if (!planActive()) return;
               service.memory.recommendation = conditions;
@@ -1634,14 +1635,24 @@ class _AssistantScreenState extends State<AssistantScreen> {
                     runSpacing: 8,
                     children:
                         [
-                              ('두부 있어?', Icons.search_rounded),
+                              (
+                                '두부 쓰고 요리·장보기까지',
+                                Icons.auto_awesome,
+                                '두부 100g 썼고 남은 재료로 15분 요리 추천해서 없는 재료 장보기에 담아줘',
+                              ),
+                              ('두부 있어?', Icons.search_rounded, null),
                               (
                                 '이번 주 먼저 먹을 거',
                                 Icons.local_fire_department_outlined,
+                                null,
                               ),
-                              ('우유 1팩 추가', Icons.add_circle_outline),
-                              ('대파 냉동실로 이동', Icons.ac_unit_rounded),
-                              ('우유 장보기 추가', Icons.shopping_basket_outlined),
+                              ('우유 1팩 추가', Icons.add_circle_outline, null),
+                              ('대파 냉동실로 이동', Icons.ac_unit_rounded, null),
+                              (
+                                '우유 장보기 추가',
+                                Icons.shopping_basket_outlined,
+                                null,
+                              ),
                             ]
                             .map(
                               (entry) => ActionChip(
@@ -1656,7 +1667,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                 ),
                                 label: Text(entry.$1),
                                 onPressed: () {
-                                  compose(entry.$1);
+                                  // 긴 복합 명령은 짧은 이름으로 보여주고 입력창에는 전체 문장을 채움
+                                  compose(entry.$3 ?? entry.$1);
                                 },
                               ),
                             )
@@ -1774,9 +1786,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 const SizedBox(height: 2),
                 Text(
                   '재고 수량은 변경 내용을 확인한 뒤 반영해요.',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: FridgeTheme.muted,
-                  ),
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: FridgeTheme.muted),
                 ),
               ],
             ),
@@ -1833,10 +1844,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
               status.badgeLabel,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: fg,
-                fontWeight: FontWeight.w700,
-              ),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: fg, fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -1865,10 +1874,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
         FridgeTheme.terracottaSoft,
         FridgeTheme.terracotta,
       ),
-      AssistantIntent.recommend || AssistantIntent.coach => (
-        FridgeTheme.sageSoft,
-        FridgeTheme.sage,
-      ),
+      AssistantIntent.recommend ||
+      AssistantIntent.coach => (FridgeTheme.sageSoft, FridgeTheme.sage),
       AssistantIntent.shopping || AssistantIntent.recipeShopping => (
         FridgeTheme.amberSoft,
         FridgeTheme.amber,
@@ -1883,10 +1890,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
       ),
       child: Text(
         _planIntentLabel(intent),
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: fg,
-          fontWeight: FontWeight.w700,
-        ),
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: fg, fontWeight: FontWeight.w700),
       ),
     );
   }
@@ -1965,7 +1970,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
             for (var i = 0; i < card.plan!.steps.length; i++)
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
-                visualDensity: const VisualDensity(horizontal: -2, vertical: -4),
+                visualDensity: const VisualDensity(
+                  horizontal: -2,
+                  vertical: -4,
+                ),
                 controlAffinity: ListTileControlAffinity.leading,
                 dense: true,
                 value: card.planStepEnabled[i],
@@ -2125,9 +2133,9 @@ class _AssistantScreenState extends State<AssistantScreen> {
                 (idx) => widget.store.history[idx],
               ).every((h) => !h.undone && h.action != 'undo') &&
               List.generate(
-                card.planUndoIds.length,
-                (idx) => widget.store.history[idx].id,
-              ).join('|') ==
+                    card.planUndoIds.length,
+                    (idx) => widget.store.history[idx].id,
+                  ).join('|') ==
                   card.planUndoIds.reversed.join('|'))
             TextButton(
               onPressed: busy
@@ -2153,7 +2161,8 @@ class _AssistantScreenState extends State<AssistantScreen> {
             OutlinedButton.icon(
               onPressed: busy
                   ? null
-                  : () => Actions.invoke(context, const OpenShoppingListIntent()),
+                  : () =>
+                        Actions.invoke(context, const OpenShoppingListIntent()),
               icon: const Icon(Icons.shopping_basket_outlined),
               label: const Text('장보기 목록 보기'),
             ),

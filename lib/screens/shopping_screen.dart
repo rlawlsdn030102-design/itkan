@@ -127,24 +127,26 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
       children: [
-        Text(
-          '필요한 만큼만, 가볍게.',
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
+        Text('필요한 만큼만, 가볍게.', style: Theme.of(context).textTheme.headlineSmall),
         const InfoBox('집에 있는 재료를 빼고, 더 필요한 것만 모았어요.'),
         const SizedBox(height: 6),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(48, 42),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        // 장보기가 비어 있으면 열어도 할 일이 없어 숨김
+        if (items.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(48, 42),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
+                ),
+              ),
+              icon: const Icon(Icons.shopping_cart_outlined, size: 18),
+              label: const Text('쇼핑몰 장바구니 열기'),
+              onPressed: () => chooseMall(),
             ),
-            icon: const Icon(Icons.shopping_cart_outlined, size: 18),
-            label: const Text('쇼핑몰 장바구니 열기'),
-            onPressed: () => chooseMall(),
           ),
-        ),
         if (busy) ...[
           const SizedBox(height: 8),
           const LinearProgressIndicator(),
@@ -317,162 +319,162 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
               ],
             ),
           ),
-        ...items.map(
-          (item) {
-            final (statusBg, statusFg, statusText) = item.intakeLinked
-                ? (FridgeTheme.sageSoft, FridgeTheme.sage, '실제 입고 기록 연결됨')
-                : item.purchased && shopping.hasIntake(item.id)
-                ? (
-                    FridgeTheme.amberSoft,
-                    FridgeTheme.amber,
-                    '일부 입고 완료 · 남은 양을 입고해주세요',
-                  )
-                : item.purchased
-                ? (
-                    FridgeTheme.sageSoft,
-                    FridgeTheme.sage,
-                    '구매 체크 완료 · 재고에는 아직 반영되지 않아요',
-                  )
-                : (FridgeTheme.cream, FridgeTheme.muted, '구매 전');
-            return Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            controlAffinity: ListTileControlAffinity.leading,
-                            value: item.purchased,
-                            title: Text(
-                              '${item.name} · ${item.quantity == null ? '수량 확인' : '${formatQuantity(item.quantity!)}${item.unit}'}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14.5,
-                                color: item.purchased
-                                    ? FridgeTheme.muted
-                                    : FridgeTheme.ink,
-                                decoration: item.purchased
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
+        ...items.map((item) {
+          final (statusBg, statusFg, statusText) = item.intakeLinked
+              ? (FridgeTheme.sageSoft, FridgeTheme.sage, '실제 입고 기록 연결됨')
+              : item.purchased && shopping.hasIntake(item.id)
+              ? (
+                  FridgeTheme.amberSoft,
+                  FridgeTheme.amber,
+                  '일부 입고 완료 · 남은 양을 입고해주세요',
+                )
+              : item.purchased
+              ? (
+                  FridgeTheme.sageSoft,
+                  FridgeTheme.sage,
+                  '구매 체크 완료 · 재고에는 아직 반영되지 않아요',
+                )
+              : (FridgeTheme.cream, FridgeTheme.muted, '구매 전');
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: item.purchased,
+                          title: Text(
+                            '${item.name} · ${item.quantity == null ? '수량 확인' : '${formatQuantity(item.quantity!)}${item.unit}'}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14.5,
+                              color: item.purchased
+                                  ? FridgeTheme.muted
+                                  : FridgeTheme.ink,
+                              decoration: item.purchased
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
                             ),
-                            onChanged:
-                                busy ||
-                                    (item.purchased &&
-                                        shopping.hasIntake(item.id))
-                                ? null
-                                : (v) => run(
-                                    () => shopping.setPurchased(item.id, v!),
-                                  ),
                           ),
-                        ),
-                        IconButton(
-                          tooltip: '장보기 항목 삭제',
-                          onPressed: busy
+                          onChanged:
+                              busy ||
+                                  (item.purchased &&
+                                      shopping.hasIntake(item.id))
                               ? null
-                              : () => run(() => shopping.removeItem(item.id)),
-                          icon: const Icon(Icons.close, size: 20),
-                        ),
-                      ],
-                    ),
-                    if (item.planQuantity > 0)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 3),
-                        child: Text(
-                          '계획 부족분 ${formatQuantity(item.planQuantity)}${item.unit} · ${item.contributors.join(', ')}',
-                          style: Theme.of(context).textTheme.bodySmall,
+                              : (v) => run(
+                                  () => shopping.setPurchased(item.id, v!),
+                                ),
                         ),
                       ),
-                    if (item.manualQuantity != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 3),
-                        child: Text(
-                          '직접 추가 ${formatQuantity(item.manualQuantity!)}${item.unit}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
+                      IconButton(
+                        tooltip: '장보기 항목 삭제',
+                        onPressed: busy
+                            ? null
+                            : () => run(() => shopping.removeItem(item.id)),
+                        icon: const Icon(Icons.close, size: 20),
                       ),
-                    if (item.purchased &&
-                        !item.intakeLinked &&
-                        shopping.remainingIntakeQuantity(item.id) != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Text(
-                          '구매 체크한 재료 중 입고할 양: ${formatQuantity(shopping.remainingIntakeQuantity(item.id)!)}${item.unit}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                    const SizedBox(height: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: statusBg,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: statusFg.withValues(alpha: 0.2),
-                        ),
-                      ),
+                    ],
+                  ),
+                  if (item.planQuantity > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
                       child: Text(
-                        statusText,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: statusFg,
-                        ),
+                        '계획 부족분 ${formatQuantity(item.planQuantity)}${item.unit} · ${item.contributors.join(', ')}',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        TextButton.icon(
-                          onPressed: () => chooseMall(item: item),
-                          icon: const Icon(Icons.search, size: 18),
-                          label: const Text('쇼핑몰에서 찾기'),
-                        ),
-                        if (item.purchased && !item.intakeLinked)
-                          TextButton(
-                            onPressed: busy ? null : () => linkIntake(item),
-                            child: const Text('입고 기록 연결'),
-                          ),
-                      ],
+                  if (item.manualQuantity != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 3),
+                      child: Text(
+                        '직접 추가 ${formatQuantity(item.manualQuantity!)}${item.unit}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ),
-                  ],
-                ),
+                  if (item.purchased &&
+                      !item.intakeLinked &&
+                      shopping.remainingIntakeQuantity(item.id) != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        '구매 체크한 재료 중 입고할 양: ${formatQuantity(shopping.remainingIntakeQuantity(item.id)!)}${item.unit}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusBg,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: statusFg.withValues(alpha: 0.2),
+                      ),
+                    ),
+                    child: Text(
+                      statusText,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: statusFg,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => chooseMall(item: item),
+                        icon: const Icon(Icons.search, size: 18),
+                        label: const Text('쇼핑몰에서 찾기'),
+                      ),
+                      if (item.purchased && !item.intakeLinked)
+                        TextButton(
+                          onPressed: busy ? null : () => linkIntake(item),
+                          child: const Text('입고 기록 연결'),
+                        ),
+                    ],
+                  ),
+                ],
               ),
-            );
-          },
-        ),
+            ),
+          );
+        }),
         if (shopping.canUndo)
           TextButton.icon(
             onPressed: busy ? null : () => run(shopping.undoLast),
             icon: const Icon(Icons.undo),
             label: const Text('방금 장보기 변경 되돌리기'),
           ),
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 12),
-          child: Text(
-            '장을 보고 돌아왔다면, 구매한 재료를 확인하고 냉장고에 넣어주세요. 구매 체크만으로 재고가 늘어나지는 않아요.',
-            style: TextStyle(
-              fontSize: 12,
-              color: FridgeTheme.muted,
-              height: 1.6,
+        if (items.isNotEmpty) ...[
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              '장을 보고 돌아왔다면, 구매한 재료를 확인하고 냉장고에 넣어주세요. 구매 체크만으로 재고가 늘어나지는 않아요.',
+              style: TextStyle(
+                fontSize: 12,
+                color: FridgeTheme.muted,
+                height: 1.6,
+              ),
             ),
           ),
-        ),
-        OutlinedButton(
-          onPressed: busy ? null : purchaseIntake,
-          child: const Text('구매한 재료 입고하기'),
-        ),
+          OutlinedButton(
+            onPressed: busy ? null : purchaseIntake,
+            child: const Text('구매한 재료 입고하기'),
+          ),
+        ],
       ],
     );
   }

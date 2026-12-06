@@ -88,6 +88,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('empty shopping list hides mall and intake actions', (
+    tester,
+  ) async {
+    await shopping.clear();
+    await mount(tester, (_) async => fail('Nothing should open'));
+    expect(find.text('쇼핑몰 장바구니 열기'), findsNothing);
+    expect(find.text('구매한 재료 입고하기'), findsNothing);
+    expect(find.text('첫 장보기 재료 추가'), findsOneWidget);
+  });
+
   Future<void> chooseStore(WidgetTester tester) async {
     final button = find.text('쇼핑몰에서 찾기');
     await tester.scrollUntilVisible(
