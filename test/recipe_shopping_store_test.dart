@@ -144,9 +144,31 @@ void main() {
     expect(saved.unknown, preview.unknown);
     expect(saved.amounts, isEmpty);
     await shopping.reload();
-    expect(shopping.items.single.name, '소금');
-    expect(shopping.items.single.quantity, isNull);
+    // 수량 미상인 물도 집에 전혀 없으면 '수량 확인' 줄로 담김
+    expect(shopping.items.map((i) => i.name), unorderedEquals(['소금', '물']));
+    expect(shopping.items.every((i) => i.quantity == null), isTrue);
     expect(shopping.unquantifiedIngredients, unorderedEquals(['소금', '물']));
+  });
+
+  test('missing unquantified seasoning is listed once, owned one is not', () async {
+    await stock.add(
+      InventoryBatch(id: 'pepper', name: '후추', quantity: 10, unit: 'g'),
+    );
+    final stew = menu('찌개', const [
+      RecipeIngredient(name: '소금', quantity: null, unit: ''),
+      RecipeIngredient(name: '후추', quantity: null, unit: ''),
+    ]);
+    await shopping.addRecipeToPlan(stew);
+    expect(shopping.items.map((i) => i.name), ['소금']);
+    expect(shopping.items.single.quantity, isNull);
+    // 담기와 같은 변경이라 실행 취소하면 함께 사라짐
+    await shopping.undoLast();
+    expect(shopping.items, isEmpty);
+    await shopping.addRecipeToPlan(stew);
+    await shopping.addRecipeToPlan(
+      menu('볶음', const [RecipeIngredient(name: '소금', quantity: null, unit: '')]),
+    );
+    expect(shopping.items.map((i) => i.name), ['소금']);
   });
 
   test('concurrent repeats and hidden rows survive retry and reload', () async {

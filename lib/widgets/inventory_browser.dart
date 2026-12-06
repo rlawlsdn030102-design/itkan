@@ -1293,6 +1293,7 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
             '${b.name} → ${_place(location)} · ${_shelfName(shelf)}',
           ),
           duration: const Duration(seconds: 5),
+          persist: MediaQuery.accessibleNavigationOf(context),
           action: change == null
               ? null
               : SnackBarAction(

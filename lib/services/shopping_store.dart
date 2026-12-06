@@ -372,6 +372,17 @@ class ShoppingStore extends ChangeNotifier {
       }
       _plans = proposal.plans;
       _hidden = proposal.hidden;
+      // 수량 미상이라 합산에서 빠지는 재료라도 집에 전혀 없으면 '수량 확인' 직접 항목으로 담음
+      for (final i in recipe.ingredients) {
+        if (i.optional || i.quantity != null) continue;
+        final owned = inventory.activeBatches.any(
+          (b) => b.availableForUseOn(inventory.now) && _sameName(b.name, i.name),
+        );
+        if (owned || _manual.any((m) => _sameName(m.name, i.name))) continue;
+        final entry = ManualShoppingEntry(name: i.name, quantity: null, unit: '');
+        _manual.add(entry);
+        _hidden.remove(entry.id);
+      }
     }, recheckNeeds: true);
     return result;
   }

@@ -75,9 +75,10 @@ void main() {
     });
 
     test('Recipe.fromJson rejects blank unit when quantity is given and handles malformed types', () {
+      // 단위 없는 수량은 수량 미상으로 받아 자동 차감에 쓰이지 않게 함
       expect(
-        () => RecipeIngredient.fromJson({'name': '두부', 'quantity': 100, 'unit': '   '}),
-        throwsFormatException,
+        RecipeIngredient.fromJson({'name': '두부', 'quantity': 100, 'unit': '   '}).quantity,
+        isNull,
       );
       expect(
         () => Recipe.fromJson({

@@ -11,6 +11,9 @@ void informUndo(BuildContext context, InventoryStore store, String message) {
   messenger.showSnackBar(
     SnackBar(
       content: Text(message),
+      // Flutter 3.47은 action이 있으면 기본으로 계속 떠 있어 입력창을 가리므로 자동으로 닫음(화면 낭독 사용 시에는 유지)
+      persist: MediaQuery.accessibleNavigationOf(context),
+      duration: const Duration(seconds: 5),
       action: changeId == null
           ? null
           : SnackBarAction(

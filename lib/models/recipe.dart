@@ -26,29 +26,22 @@ class RecipeIngredient {
     final name = json['name'];
     final unit = json['unit'];
     final rawQty = json['quantity'];
-    // AI가 '약간'·'150' 같은 문자열 수량을 보내는 경우: 숫자면 변환, 아니면 적당량(null)
-    final qty = rawQty is String
-        ? (rawQty.trim().isEmpty
-              ? null
-              : num.tryParse(rawQty.trim()) ??
-                    (unit == null || (unit is String && unit.trim().isEmpty)
-                        ? null
-                        : rawQty))
-        : rawQty;
-    // AI가 소금·후추 같은 적당량 재료를 quantity·unit 모두 null로 보내는 경우가 있어 빈 단위로 받음
-    final trimmedUnit = unit is String
-        ? unit.trim()
-        : (unit == null && qty == null ? '' : null);
-    if (name is! String ||
-        name.trim().isEmpty ||
-        trimmedUnit == null ||
-        (qty != null &&
-            (qty is! num || !qty.isFinite || qty <= 0 || trimmedUnit.isEmpty))) {
+    if (name is! String || name.trim().isEmpty) {
       throw const FormatException('재료 이름·수량·단위를 확인할 수 없어요.');
     }
+    final parsedQty = rawQty is String ? num.tryParse(rawQty.trim()) : rawQty;
+    final trimmedUnit = unit is String ? unit.trim() : '';
+    // AI가 '약간'·0·'1/2'·단위 없는 숫자처럼 쓸 수 없는 수량을 보내면 레시피 전체를 버리지 않고
+    // 수량 미상으로 받음(화면에 '직접 확인'으로 표시되고 자동 차감·장보기 합산에서 빠짐)
+    final validQty =
+        parsedQty is num &&
+        parsedQty.isFinite &&
+        parsedQty > 0 &&
+        trimmedUnit.isNotEmpty;
+    final double? qty = validQty ? parsedQty.toDouble() : null;
     return RecipeIngredient(
       name: name.trim(),
-      quantity: (qty as num?)?.toDouble(),
+      quantity: qty,
       unit: trimmedUnit,
       optional: json['optional'] == true,
     );

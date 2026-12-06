@@ -195,7 +195,8 @@ void main() {
       json['ingredients'] = [
         {'name': '두부', 'quantity': -1, 'unit': 'g'},
       ];
-      expect(() => Recipe.fromJson(json), throwsFormatException);
+      // 레시피는 살리되 수량은 미상으로 두어 자동 차감·장보기 합산에 쓰이지 않게 함
+      expect(Recipe.fromJson(json).ingredients.single.quantity, isNull);
     },
   );
   test('HTTP failure does not silently fall back to sample recipes', () async {
