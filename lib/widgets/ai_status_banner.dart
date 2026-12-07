@@ -54,7 +54,7 @@ class AiStatusBadge extends StatelessWidget {
                   width: 12,
                   height: 12,
                   decoration: const BoxDecoration(
-                    color: Color(0x3028894B),
+                    color: Color(0x30215190),
                     shape: BoxShape.circle,
                   ),
                   child: const Center(
@@ -63,7 +63,7 @@ class AiStatusBadge extends StatelessWidget {
                       height: 6.5,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: Color(0xFF28894B),
+                          color: Color(0xFF215190),
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -193,7 +193,7 @@ class ExpiringRescueCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: const Color(0xFFFBE1C9),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFEBC8A7)),
+                    border: Border.all(color: const Color(0xFFC0C9D2)),
                   ),
                   child: const Icon(
                     Icons.local_fire_department_rounded,
@@ -234,7 +234,7 @@ class ExpiringRescueCard extends StatelessWidget {
                               color: Colors.white,
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: const Color(0xFFEFDFCC),
+                                color: const Color(0xFFD8DEE3),
                                 width: 1.5,
                               ),
                               boxShadow: const [
@@ -279,7 +279,7 @@ class ExpiringRescueCard extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFF0DFCA)),
+                  border: Border.all(color: const Color(0xFFD8DDE2)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

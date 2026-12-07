@@ -126,8 +126,6 @@ class InventoryBatch {
     return expiryStatus == ExpiryStatus.estimated ? '추정 $text' : text;
   }
 
-  String get dateLabel => expiryLabel();
-
   InventoryBatch copyWith({
     String? id,
     String? name,

@@ -259,7 +259,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
               gradient: const RadialGradient(
                 center: Alignment(0, -0.3),
                 radius: 1.0,
-                colors: [Color(0xFFFAF8F2), Color(0xFFF1EDE1)],
+                colors: [Color(0xFFF5F6F7), Color(0xFFE5E9ED)],
               ),
               borderRadius: BorderRadius.circular(24),
               border: Border.all(color: FridgeTheme.line),

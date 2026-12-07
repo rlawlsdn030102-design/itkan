@@ -77,7 +77,6 @@ class AiService {
   final String _proxyToken;
   bool get isConfigured => _baseUrl.trim().isNotEmpty;
   String get configuredModel => _model.trim();
-  String get apiFormat => _format;
   bool get isLoopbackProxy {
     if (!isConfigured || _format != 'proxy') return false;
     final host = Uri.tryParse(_baseUrl)?.host;

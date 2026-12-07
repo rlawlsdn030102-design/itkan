@@ -607,10 +607,10 @@ class _RecipeScreenState extends State<RecipeScreen> {
                   gradient: const RadialGradient(
                     center: Alignment(0, -0.35),
                     radius: 1.0,
-                    colors: [Color(0xFFFFFFFF), Color(0xFFF3F6F1)],
+                    colors: [Color(0xFFFFFFFF), Color(0xFFF1F3F6)],
                   ),
                   borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: const Color(0xFFD5E2D8)),
+                  border: Border.all(color: const Color(0xFFD4DBE3)),
                   boxShadow: const [
                     BoxShadow(
                       color: FridgeTheme.shadow,
@@ -625,7 +625,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
                       width: 96,
                       height: 96,
                       decoration: const BoxDecoration(
-                        color: Color(0x80EAF2EC),
+                        color: Color(0x80E9EDF3),
                         shape: BoxShape.circle,
                       ),
                       child: Center(
@@ -644,7 +644,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
                             shape: BoxShape.circle,
                             boxShadow: const [
                               BoxShadow(
-                                color: Color(0x28133326),
+                                color: Color(0x28112135),
                                 blurRadius: 14,
                                 offset: Offset(0, 6),
                               ),
@@ -887,7 +887,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
             decoration: BoxDecoration(
               color: FridgeTheme.sageSoft,
               borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: const Color(0xFFD0E0D4)),
+              border: Border.all(color: const Color(0xFFCFD7E1)),
             ),
             child: Text(
               'STEP ${_step + 1} / ${recipe.steps.length}',
@@ -958,7 +958,7 @@ class _RecipeScreenState extends State<RecipeScreen> {
                     fontSize: 42,
                     fontWeight: FontWeight.w800,
                     height: 1,
-                    color: Color(0x1020513C),
+                    color: Color(0x101C3555),
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),

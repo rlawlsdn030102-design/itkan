@@ -81,9 +81,9 @@ class InfoBox extends StatelessWidget {
     margin: const EdgeInsets.symmetric(vertical: 8),
     padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
     decoration: BoxDecoration(
-      color: const Color(0xFFF1F4EC),
+      color: const Color(0xFFEBEFF5),
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: const Color(0xFFE1E7DA)),
+      border: Border.all(color: const Color(0xFFD9E0E8)),
     ),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,

@@ -450,19 +450,6 @@ class ShoppingStore extends ChangeNotifier {
     );
   }
 
-  Future<void> upsertPlan({
-    required String planId,
-    required String title,
-    required List<Recipe> recipes,
-  }) => _change(() {
-    if (planId.trim().isEmpty) throw ArgumentError('계획 ID가 필요합니다.');
-    final unique = {for (final r in recipes) r.id: r};
-    _plans.removeWhere((p) => p.id == planId);
-    _plans.add(
-      MealPlan(id: planId, title: title, recipes: unique.values.toList()),
-    );
-    _hidden.clear();
-  }, recheckNeeds: true);
   Future<void> removePlan(String id) =>
       _change(() => _plans.removeWhere((p) => p.id == id), recheckNeeds: true);
   Future<void> removeRecipe(String planId, String recipeId) => _change(() {

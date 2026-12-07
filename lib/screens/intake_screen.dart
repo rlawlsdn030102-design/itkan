@@ -495,7 +495,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0x2E8CE0AE),
+                          color: const Color(0x2E86B0E6),
                           borderRadius: BorderRadius.circular(999),
                         ),
                         child: const Text(
@@ -504,7 +504,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
                             fontSize: 9.5,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.8,
-                            color: Color(0xFFE7F9ED),
+                            color: Color(0xFFE6EFFA),
                           ),
                         ),
                       ),
@@ -527,7 +527,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
                         style: const TextStyle(
                           fontSize: 12.5,
                           height: 1.4,
-                          color: Color(0xDCEAF2EC),
+                          color: Color(0xDCE9EDF3),
                         ),
                       ),
                     ],
@@ -615,13 +615,13 @@ class _IntakeScreenState extends State<IntakeScreen> {
               ? const LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
-                  colors: [Color(0xFFF3F8F4), Color(0xFFEAF3EC)],
+                  colors: [Color(0xFFF3F5F8), Color(0xFFE9EEF4)],
                 )
               : null,
           color: highlight ? null : Colors.white,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: highlight ? const Color(0xFFC8DEC9) : FridgeTheme.line,
+            color: highlight ? const Color(0xFFC6D1E0) : FridgeTheme.line,
           ),
           boxShadow: const [
             BoxShadow(
@@ -647,10 +647,10 @@ class _IntakeScreenState extends State<IntakeScreen> {
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: highlight ? const Color(0xFFD9EAE0) : FridgeTheme.cream,
+                color: highlight ? const Color(0xFFD8E0EB) : FridgeTheme.cream,
                 borderRadius: BorderRadius.circular(14),
                 border: highlight
-                    ? Border.all(color: const Color(0xFFC1DBC9))
+                    ? Border.all(color: const Color(0xFFBFCCDD))
                     : Border.all(color: FridgeTheme.line),
               ),
               child: Icon(
@@ -669,7 +669,7 @@ class _IntakeScreenState extends State<IntakeScreen> {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFD7E8DC),
+                      color: const Color(0xFFD6DEE9),
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
@@ -1028,7 +1028,7 @@ class _CandidateScreenState extends State<CandidateScreen> {
                       decoration: BoxDecoration(
                         color: FridgeTheme.sageSoft,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFC8DEC9)),
+                        border: Border.all(color: const Color(0xFFC6D1E0)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,

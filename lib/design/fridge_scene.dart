@@ -53,22 +53,22 @@ class FridgeScene extends StatelessWidget {
             gradient: LinearGradient(
               colors: pantry
                   ? const [
-                      Color(0xFFDDD2BD),
-                      Color(0xFFF3EBDA),
-                      Color(0xFFE8DEC9),
+                      Color(0xFFC5CDD5),
+                      Color(0xFFE3E6EA),
+                      Color(0xFFD2D8DF),
                       Color(0xFFD3C7B1),
                     ]
                   : const [
-                      Color(0xFFC8D5C6),
-                      Color(0xFFEDF1E6),
-                      Color(0xFFE7EDDF),
-                      Color(0xFFC5D2BF),
+                      Color(0xFFC5CCD6),
+                      Color(0xFFE5EBF2),
+                      Color(0xFFDEE5EE),
+                      Color(0xFFBEC7D3),
                     ],
               stops: const [0, .13, .87, 1],
             ),
             boxShadow: const [
               BoxShadow(
-                color: Color(0x14283C34),
+                color: Color(0x1426303E),
                 blurRadius: 20,
                 offset: Offset(0, 9),
               ),
@@ -101,7 +101,7 @@ class FridgeScene extends StatelessWidget {
                       width: 24,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF9F9E9),
+                        color: const Color(0xFFEFF1F3),
                         borderRadius: BorderRadius.circular(2),
                         boxShadow: const [
                           BoxShadow(color: Color(0xAAFFFFE8), blurRadius: 8),
@@ -148,12 +148,12 @@ class FridgeScene extends StatelessWidget {
                   horizontal: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0x55D7E3CE),
+                  color: const Color(0x55CCD7E5),
                   borderRadius: const BorderRadius.vertical(
                     bottom: Radius.circular(15),
                     top: Radius.circular(5),
                   ),
-                  border: Border.all(color: const Color(0xFFB9C7AF)),
+                  border: Border.all(color: const Color(0xFFADB9C9)),
                 ),
                 child: Column(
                   children: [
@@ -161,7 +161,7 @@ class FridgeScene extends StatelessWidget {
                       width: 65,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFAABC9D),
+                        color: const Color(0xFF9BAABE),
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
@@ -171,7 +171,7 @@ class FridgeScene extends StatelessWidget {
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 11,
-                        color: Color(0xFF5F7356),
+                        color: Color(0xFF546275),
                       ),
                     ),
                   ],
@@ -195,13 +195,13 @@ class _Shelf extends StatelessWidget {
     decoration: BoxDecoration(
       border: Border(
         bottom: BorderSide(
-          color: pantry ? const Color(0xFFC4AD87) : const Color(0xFFFCFCF2),
+          color: pantry ? const Color(0xFFC4AD87) : const Color(0xFFF6F7F8),
           width: 7,
         ),
       ),
       boxShadow: const [
         BoxShadow(
-          color: Color(0x153B5434),
+          color: Color(0x15324256),
           blurRadius: 3,
           offset: Offset(0, 5),
         ),
@@ -325,7 +325,7 @@ class _FridgeDoorState extends State<FridgeDoor>
                         colorFilter: ColorFilter.mode(
                           Color.lerp(
                             Colors.transparent,
-                            const Color(0x553C493B),
+                            const Color(0x553A414A),
                             t,
                           )!,
                           BlendMode.srcATop,
@@ -337,9 +337,9 @@ class _FridgeDoorState extends State<FridgeDoor>
                   child: SizedBox.expand(
                     child: Material(
                       elevation: 12,
-                      shadowColor: const Color(0x381A2E25),
+                      shadowColor: const Color(0x38182230),
                       borderRadius: BorderRadius.circular(28),
-                      color: const Color(0xFF163B2F),
+                      color: const Color(0xFF13263E),
                       child: InkWell(
                         onTap: _open,
                         borderRadius: BorderRadius.circular(28),
@@ -348,16 +348,16 @@ class _FridgeDoorState extends State<FridgeDoor>
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(28),
                             border: Border.all(
-                              color: const Color(0xFF2B594B),
+                              color: const Color(0xFF283E5C),
                               width: 1.1,
                             ),
                             gradient: const LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                               colors: [
-                                Color(0xFF2E5E4F),
-                                Color(0xFF1C4739),
-                                Color(0xFF102D24),
+                                Color(0xFF2A4262),
+                                Color(0xFF192E4A),
+                                Color(0xFF0E1C2F),
                               ],
                               stops: [0.0, 0.45, 1.0],
                             ),
@@ -376,7 +376,7 @@ class _FridgeDoorState extends State<FridgeDoor>
                                           colors: [
                                             Color(0x1FFFFFFF),
                                             Color(0x00FFFFFF),
-                                            Color(0x0E081A14),
+                                            Color(0x0E07101B),
                                           ],
                                           stops: [0.0, 0.42, 1.0],
                                         ),
@@ -397,7 +397,7 @@ class _FridgeDoorState extends State<FridgeDoor>
                                     style: TextStyle(
                                       fontSize: 10,
                                       letterSpacing: 1.8,
-                                      color: Color(0xE6F7F4EC),
+                                      color: Color(0xE6EFF2F4),
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -416,7 +416,7 @@ class _FridgeDoorState extends State<FridgeDoor>
                                       style: TextStyle(
                                         fontSize: 9.5,
                                         letterSpacing: 0.4,
-                                        color: Color(0xB8DDEAE1),
+                                        color: Color(0xB8DCE3EB),
                                         fontWeight: FontWeight.w600,
                                         fontFeatures: [
                                           FontFeature.tabularFigures(),
@@ -433,7 +433,7 @@ class _FridgeDoorState extends State<FridgeDoor>
                                 child: Container(
                                   height: 3,
                                   decoration: const BoxDecoration(
-                                    color: Color(0xFF0A211A),
+                                    color: Color(0xFF081423),
                                     boxShadow: [
                                       BoxShadow(
                                         color: Color(0x33FFFFFF),
@@ -456,7 +456,7 @@ class _FridgeDoorState extends State<FridgeDoor>
                                       style: TextStyle(
                                         fontSize: 9.5,
                                         letterSpacing: 0.4,
-                                        color: Color(0xB8DDEAE1),
+                                        color: Color(0xB8DCE3EB),
                                         fontWeight: FontWeight.w600,
                                         fontFeatures: [
                                           FontFeature.tabularFigures(),
@@ -493,9 +493,9 @@ class _FridgeDoorState extends State<FridgeDoor>
                                       begin: Alignment.topLeft,
                                       end: Alignment.bottomRight,
                                       colors: [
-                                        Color(0xFFF8F5ED),
-                                        Color(0xFFEAE3D3),
-                                        Color(0xFFD7CEBB),
+                                        Color(0xFFF0F2F4),
+                                        Color(0xFFD9DEE4),
+                                        Color(0xFFC0C9D2),
                                       ],
                                     ),
                                     borderRadius: BorderRadius.circular(5),
@@ -505,7 +505,7 @@ class _FridgeDoorState extends State<FridgeDoor>
                                     ),
                                     boxShadow: const [
                                       BoxShadow(
-                                        color: Color(0x400A211B),
+                                        color: Color(0x40081423),
                                         offset: Offset(0, 2),
                                         blurRadius: 5,
                                       ),
@@ -522,7 +522,7 @@ class _FridgeDoorState extends State<FridgeDoor>
                                         Text(
                                           'EATKAN',
                                           style: TextStyle(
-                                            color: Color(0xFF173E36),
+                                            color: Color(0xFF142841),
                                             fontSize: 17,
                                             letterSpacing: 3,
                                             fontWeight: FontWeight.w800,
@@ -532,7 +532,7 @@ class _FridgeDoorState extends State<FridgeDoor>
                                         Text(
                                           'FRESH EVERY DAY',
                                           style: TextStyle(
-                                            color: Color(0xFF4B6257),
+                                            color: Color(0xFF495564),
                                             fontSize: 7,
                                             letterSpacing: 1.2,
                                             fontWeight: FontWeight.w600,
@@ -652,7 +652,7 @@ class _PantryDoorState extends State<PantryDoor>
           children: [
             DecoratedBox(
               decoration: BoxDecoration(
-                color: const Color(0xFFE2D3B7),
+                color: const Color(0xFFC4CCD5),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: const Color(0xFFB59B71), width: 5),
               ),
@@ -674,10 +674,10 @@ class _PantryDoorState extends State<PantryDoor>
                 child: child,
               ),
               child: Material(
-                color: const Color(0xFFDFD2B8),
+                color: const Color(0xFFC3CCD4),
                 borderRadius: BorderRadius.circular(16),
                 elevation: 4,
-                shadowColor: const Color(0x281A2E25),
+                shadowColor: const Color(0x28182230),
                 child: InkWell(
                   onTap: _open,
                   borderRadius: BorderRadius.circular(16),
@@ -690,7 +690,7 @@ class _PantryDoorState extends State<PantryDoor>
                         gradient: const LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [Color(0xFFEBE1CD), Color(0xFFCBB692)],
+                          colors: [Color(0xFFD6DCE2), Color(0xFFCBB692)],
                         ),
                       ),
                       child: Stack(
@@ -785,9 +785,9 @@ class _DoorInterior extends StatelessWidget {
     borderRadius: BorderRadius.circular(28),
     child: DecoratedBox(
       decoration: BoxDecoration(
-        color: const Color(0xFFE9E6D8),
+        color: const Color(0xFFDCE0E5),
         borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: const Color(0xFFC6CCBC)),
+        border: Border.all(color: const Color(0xFFBBC3CD)),
       ),
       child: Padding(
         padding: EdgeInsets.all(width * .055),
@@ -848,10 +848,10 @@ class _CabinetDepth extends CustomPainter {
       Paint()
         ..shader = const LinearGradient(
           colors: [
-            Color(0xFFA6B5A1),
-            Color(0xFFE6EBDD),
-            Color(0xFFDDE5D4),
-            Color(0xFFADBEA7),
+            Color(0xFFA0A9B6),
+            Color(0xFFDCE3EC),
+            Color(0xFFD3DBE6),
+            Color(0xFFA5B1C0),
           ],
           stops: [0, .12, .86, 1],
         ).createShader(bounds),
@@ -859,7 +859,7 @@ class _CabinetDepth extends CustomPainter {
     final back = Rect.fromLTRB(w * .11, h * .07, w * .89, h * .91);
     canvas.drawRRect(
       RRect.fromRectAndRadius(back, const Radius.circular(10)),
-      Paint()..color = const Color(0xFFE7ECDE),
+      Paint()..color = const Color(0xFFDDE4ED),
     );
     final lamp = Rect.fromCenter(
       center: Offset(w / 2, h * .045),
@@ -879,7 +879,7 @@ class _CabinetDepth extends CustomPainter {
       RRect.fromRectAndRadius(lamp, const Radius.circular(3)),
       Paint()
         ..color = Color.lerp(
-          const Color(0xFFB2B8A7),
+          const Color(0xFFA6AEB9),
           const Color(0xFFFFFFDF),
           opening,
         )!,
@@ -891,13 +891,13 @@ class _CabinetDepth extends CustomPainter {
         ..lineTo(w * .96, h * y)
         ..lineTo(w * .04, h * y)
         ..close();
-      canvas.drawShadow(shelf, const Color(0x77344430), 4, false);
-      canvas.drawPath(shelf, Paint()..color = const Color(0xFFF8FAEF));
+      canvas.drawShadow(shelf, const Color(0x772F3846), 4, false);
+      canvas.drawPath(shelf, Paint()..color = const Color(0xFFF3F4F6));
       canvas.drawLine(
         Offset(w * .04, h * y),
         Offset(w * .96, h * y),
         Paint()
-          ..color = const Color(0xFFC5D3BF)
+          ..color = const Color(0xFFBEC7D4)
           ..strokeWidth = h * .009,
       );
     }
@@ -905,12 +905,12 @@ class _CabinetDepth extends CustomPainter {
       Rect.fromLTRB(w * .10, h * .85, w * .90, h * .97),
       const Radius.circular(7),
     );
-    canvas.drawRRect(drawer, Paint()..color = const Color(0xFFC4D3B9));
+    canvas.drawRRect(drawer, Paint()..color = const Color(0xFFB7C4D5));
     canvas.drawLine(
       Offset(w * .36, h * .88),
       Offset(w * .64, h * .88),
       Paint()
-        ..color = const Color(0xFF8FA686)
+        ..color = const Color(0xFF8494A8)
         ..strokeWidth = 3
         ..strokeCap = StrokeCap.round,
     );
@@ -953,15 +953,15 @@ class _Handle extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       gradient: const LinearGradient(
         colors: [
-          Color(0xFFF7F3E9),
-          Color(0xFFDFD5C0),
+          Color(0xFFEEF0F2),
+          Color(0xFFC8D0D7),
           Color(0xFF9B8F76),
         ],
       ),
       border: Border.all(color: const Color(0x40FFFFFF), width: 0.7),
       boxShadow: const [
         BoxShadow(
-          color: Color(0x4D0A1F18),
+          color: Color(0x4D081321),
           offset: Offset(2, 3),
           blurRadius: 6,
         ),

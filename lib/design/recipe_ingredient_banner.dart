@@ -40,10 +40,10 @@ class RecipeIngredientBanner extends StatelessWidget {
                       gradient: const LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
-                        colors: [Color(0xFFFBF8F1), Color(0xFFEDE4D2)],
+                        colors: [Color(0xFFF5F6F7), Color(0xFFDAE0E5)],
                       ),
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFFE5DAC4)),
+                      border: Border.all(color: const Color(0xFFCED4DB)),
                     ),
                     child: const CustomPaint(painter: _TabletopPainter()),
                   ),

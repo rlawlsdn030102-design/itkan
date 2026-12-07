@@ -201,13 +201,6 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     recommendationEpoch++;
   }
 
-  Set<String> get modePhotos => {
-    ...store.batches.map((b) => b.photoFile).whereType<String>(),
-    ...store.history
-        .expand((h) => [...h.before, ...h.after])
-        .map((b) => b.photoFile)
-        .whereType<String>(),
-  };
   Future<void> cleanupRemovedPhotos(Set<String> candidates) async {
     final retained = await store.referencedPhotoFiles();
     final photos = IngredientPhotoService();
@@ -254,7 +247,6 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String query = '', aiError = '';
   List<Recipe> recipes = [];
   List<String> allergies = [];
-  List<Map<String, dynamic>> shopping = [];
   AiService? _ownedAi;
   AiService get ai => widget.aiService ?? (_ownedAi ??= AiService());
   AiConnectionStatus? _aiStatus;
@@ -356,7 +348,6 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
   InventoryStore get store => widget.store;
-  String get shoppingKey => 'shopping_${store.isDemo ? 'demo' : 'real'}';
   String get recipesKey => 'recipes_${store.isDemo ? 'demo' : 'real'}';
   @override
   void dispose() {
@@ -406,15 +397,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final loadingMode = store.isDemo;
     final loadingEpoch = recommendationEpoch;
     final prefs = await SharedPreferences.getInstance();
-    List<Map<String, dynamic>> items = [];
     List<Recipe> savedRecipes = [];
-    try {
-      items = (jsonDecode(prefs.getString(shoppingKey) ?? '[]') as List)
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-    } catch (_) {
-      /* Keep inventory untouched if optional preferences are corrupt. */
-    }
     try {
       savedRecipes = (jsonDecode(prefs.getString(recipesKey) ?? '[]') as List)
           .map((e) => Recipe.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -427,7 +410,6 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         loadingEpoch == recommendationEpoch) {
       setState(() {
         if (prefs.getBool('kitchen_visited') == true) opened = true;
-        shopping = items;
         allergies = prefs.getStringList('allergies') ?? [];
         defaultStorage =
             StorageType.values
@@ -439,11 +421,6 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             .toList();
       });
     }
-  }
-
-  Future<void> saveShopping() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString(shoppingKey, jsonEncode(shopping));
   }
 
   Future<void> saveRecipes() async {
@@ -474,7 +451,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         decoration: BoxDecoration(
           color: FridgeTheme.sageSoft,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFD3E2D7)),
+          border: Border.all(color: const Color(0xFFD2D9E3)),
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -636,13 +613,13 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     gradient: const RadialGradient(
                       center: Alignment(0, -0.6),
                       radius: 1.15,
-                      colors: [Color(0xFFF7F4EB), Color(0xFFEBE7DB)],
+                      colors: [Color(0xFFEFF1F3), Color(0xFFDFE3E7)],
                     ),
                     borderRadius: BorderRadius.circular(28),
-                    border: Border.all(color: const Color(0xFFE2DDD0)),
+                    border: Border.all(color: const Color(0xFFD3D9DF)),
                     boxShadow: const [
                       BoxShadow(
-                        color: Color(0x0D1A2E25),
+                        color: Color(0x0D182230),
                         blurRadius: 16,
                         offset: Offset(0, 6),
                       ),
@@ -780,7 +757,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               style: IconButton.styleFrom(
                 backgroundColor: FridgeTheme.sageSoft,
                 foregroundColor: FridgeTheme.sage,
-                side: const BorderSide(color: Color(0xFFD0E0D4)),
+                side: const BorderSide(color: Color(0xFFCFD7E1)),
               ),
               icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
             ),
@@ -856,7 +833,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             border: Border(top: BorderSide(color: FridgeTheme.line)),
             boxShadow: [
               BoxShadow(
-                color: Color(0x0D1A2E25),
+                color: Color(0x0D182230),
                 blurRadius: 16,
                 offset: Offset(0, -3),
               ),
@@ -1012,7 +989,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         tooltip:
                             '${b.name} · ${b.quantityLabel} · ${b.storageType.label}',
                         backgroundColor: FridgeTheme.sageSoft,
-                        side: const BorderSide(color: Color(0xFFD0E0D4)),
+                        side: const BorderSide(color: Color(0xFFCFD7E1)),
                         label: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 210),
                           child: Text(
@@ -1377,8 +1354,8 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 child: _recipeOverlayPill(
                                   r.source == 'demo' ? '샘플 레시피' : 'AI 맞춤 추천',
                                   r.source == 'demo'
-                                      ? const Color(0xE6F2EFE6)
-                                      : const Color(0xEB1B4937),
+                                      ? const Color(0xE6E9ECEF)
+                                      : const Color(0xEB182E4C),
                                   r.source == 'demo'
                                       ? FridgeTheme.muted
                                       : Colors.white,
@@ -1490,10 +1467,10 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     decoration: BoxDecoration(
       color: bg,
       borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: const Color(0x331A2E25), width: 0.7),
+      border: Border.all(color: const Color(0x33182230), width: 0.7),
       boxShadow: const [
         BoxShadow(
-          color: Color(0x121A2E25),
+          color: Color(0x12182230),
           blurRadius: 6,
           offset: Offset(0, 2),
         ),
@@ -1992,7 +1969,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             style: TextStyle(
               fontSize: 12.2,
               letterSpacing: -0.25,
-              color: Color(0xD9EAF2EC),
+              color: Color(0xD9E9EDF3),
             ),
           ),
           trailing: const Icon(Icons.chevron_right, color: Colors.white),
@@ -2173,7 +2150,6 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       );
                       await CookingPreferences.clear(isDemo: false);
                       final p = await SharedPreferences.getInstance();
-                      await p.remove(shoppingKey);
                       final basket = ShoppingStore(inventory: store);
                       try {
                         await basket.clear();
@@ -2299,7 +2275,7 @@ class DetailScreen extends StatelessWidget {
                   gradient: const RadialGradient(
                     center: Alignment(0, -0.15),
                     radius: 0.95,
-                    colors: [Color(0xFFFCFBF6), Color(0xFFE7EFE8)],
+                    colors: [Color(0xFFF8F9FA), Color(0xFFE6EAF0)],
                   ),
                   borderRadius: BorderRadius.circular(26),
                   border: Border.all(color: FridgeTheme.line),

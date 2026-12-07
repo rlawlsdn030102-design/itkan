@@ -20,20 +20,20 @@ class StorageInterior extends StatelessWidget {
     final pantry = storage == StorageType.pantry;
     final cold = storage == StorageType.freezer;
     final wall = pantry
-        ? const Color(0xFFE0D5C1)
+        ? const Color(0xFFC9D0D8)
         : cold
         ? const Color(0xFFD0DFEA)
-        : const Color(0xFFD9DFD7);
+        : const Color(0xFFD6DAE0);
     final back = pantry
-        ? const Color(0xFFF7EFE1)
+        ? const Color(0xFFE9ECEF)
         : cold
         ? const Color(0xFFEFF5FA)
-        : const Color(0xFFFCFBF7);
+        : const Color(0xFFF9FAFA);
     final borderColor = pantry
-        ? const Color(0xFFE2D4BD)
+        ? const Color(0xFFC8D0D7)
         : cold
         ? const Color(0xFFD3E1EB)
-        : const Color(0xFFE1DDD0);
+        : const Color(0xFFD2D8DF);
     final radius = BorderRadius.vertical(
       top: firstSegment ? const Radius.circular(24) : Radius.zero,
       bottom: lastSegment ? const Radius.circular(24) : Radius.zero,
@@ -45,7 +45,7 @@ class StorageInterior extends StatelessWidget {
         boxShadow: firstSegment || lastSegment
             ? const [
                 BoxShadow(
-                  color: Color(0x0D1A2E25),
+                  color: Color(0x0D182230),
                   blurRadius: 16,
                   offset: Offset(0, 6),
                 ),
@@ -199,14 +199,14 @@ class GlassShelfLip extends StatelessWidget {
         end: Alignment.bottomCenter,
         colors: pantry
             ? const [
-                Color(0xFFF8EEDC),
+                Color(0xFFE7EAED),
                 Color(0xFFE3CEA9),
                 Color(0xFFCAAE82),
               ]
             : const [
                 Color(0xFFFFFFFF),
-                Color(0xFFE8F1EC),
-                Color(0xFFCFDFD6),
+                Color(0xFFE7ECF2),
+                Color(0xFFCED6E0),
               ],
         stops: const [0.0, 0.48, 1.0],
       ),
@@ -217,16 +217,16 @@ class GlassShelfLip extends StatelessWidget {
         ),
         bottom: BorderSide(
           color: highlighted
-              ? const Color(0xFF20513C)
+              ? const Color(0xFF1C3555)
               : pantry
               ? const Color(0xFFB3966C)
-              : const Color(0xFFBFCBC3),
+              : const Color(0xFFBEC4CC),
           width: highlighted ? 1.5 : 1.0,
         ),
       ),
       boxShadow: const [
         BoxShadow(
-          color: Color(0x201A2E25),
+          color: Color(0x20182230),
           blurRadius: 8,
           offset: Offset(0, 4),
         ),

@@ -66,11 +66,6 @@ class AssistantCommand {
   ].contains(intent);
   bool get changesInventory =>
       changesQuantity || intent == AssistantIntent.move;
-  bool get isLightChange => [
-    AssistantIntent.move,
-    AssistantIntent.shopping,
-    AssistantIntent.recipeShopping,
-  ].contains(intent);
   AssistantCommand withTarget(String id) => AssistantCommand(
     intent: intent,
     item: item,

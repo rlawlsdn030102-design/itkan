@@ -179,7 +179,7 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                                       boxShadow: active
                                           ? const [
                                               BoxShadow(
-                                                color: Color(0x121A2E25),
+                                                color: Color(0x12182230),
                                                 blurRadius: 6,
                                                 offset: Offset(0, 2),
                                               ),
@@ -667,10 +667,10 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                                   vertical: 3,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFFEEECE4),
+                                  color: const Color(0xFFE5E9ED),
                                   borderRadius: BorderRadius.circular(999),
                                   border: Border.all(
-                                    color: const Color(0xFFE3DFD3),
+                                    color: const Color(0xFFD5DBE1),
                                     width: 0.7,
                                   ),
                                 ),
@@ -790,11 +790,11 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
               border: Border.all(
                 color: urgent
                     ? const Color(0xFFEBC8B8)
-                    : const Color(0xFFE8E4D9),
+                    : const Color(0xFFDCE0E5),
               ),
               boxShadow: const [
                 BoxShadow(
-                  color: Color(0x0A1A2E25),
+                  color: Color(0x0A182230),
                   blurRadius: 8,
                   offset: Offset(0, 3),
                 ),
@@ -817,7 +817,7 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                   height: 52,
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF7F5EE),
+                    color: const Color(0xFFF0F2F4),
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: FridgeTheme.line, width: 0.8),
                   ),
@@ -1026,7 +1026,7 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: FridgeTheme.sage),
             boxShadow: const [
-              BoxShadow(color: Color(0x33283C34), blurRadius: 15),
+              BoxShadow(color: Color(0x3326303E), blurRadius: 15),
             ],
           ),
           child: Column(
@@ -1073,9 +1073,9 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
           DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(18),
-              color: selected ? const Color(0xFFE3EEDC) : Colors.transparent,
+              color: selected ? const Color(0xFFDBE4EF) : Colors.transparent,
               border: Border.all(
-                color: selected ? FridgeTheme.sage : const Color(0xFFCBD5D1),
+                color: selected ? FridgeTheme.sage : const Color(0xFFCACFD6),
                 width: 1.5,
               ),
             ),
@@ -1160,7 +1160,7 @@ class _InventoryBrowserState extends State<InventoryBrowser> {
                             decoration: BoxDecoration(
                               color: hover
                                   ? FridgeTheme.sage
-                                  : const Color(0xFFE9EEE3),
+                                  : const Color(0xFFE2E8EF),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(

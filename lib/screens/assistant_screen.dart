@@ -1452,7 +1452,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
             decoration: const BoxDecoration(
-              color: Color(0xFFF2EFE7),
+              color: Color(0xFFEAECEF),
               border: Border(bottom: BorderSide(color: FridgeTheme.line)),
             ),
             child: Column(
@@ -1591,7 +1591,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0x2E8CE0AE),
+                                color: const Color(0x2E86B0E6),
                                 borderRadius: BorderRadius.circular(999),
                               ),
                               child: const Text(
@@ -1600,7 +1600,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.7,
-                                  color: Color(0xFFE7F9ED),
+                                  color: Color(0xFFE6EFFA),
                                 ),
                               ),
                             ),
@@ -1612,7 +1612,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                           style: TextStyle(
                             fontSize: 13.5,
                             height: 1.55,
-                            color: Color(0xE8F4F7F4),
+                            color: Color(0xE8F4F5F7),
                           ),
                         ),
                       ],
@@ -1663,7 +1663,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                                 ),
                                 backgroundColor: Colors.white,
                                 side: const BorderSide(
-                                  color: Color(0xFFE0DCD0),
+                                  color: Color(0xFFD2D8DE),
                                 ),
                                 label: Text(entry.$1),
                                 onPressed: () {
@@ -1691,7 +1691,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
                               materialTapTargetSize:
                                   MaterialTapTargetSize.shrinkWrap,
                               backgroundColor: FridgeTheme.sageSoft,
-                              side: const BorderSide(color: Color(0xFFD0E0D4)),
+                              side: const BorderSide(color: Color(0xFFCFD7E1)),
                               label: Text(text),
                               onPressed: () => compose(text),
                             ),
@@ -1714,10 +1714,10 @@ class _AssistantScreenState extends State<AssistantScreen> {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(24),
-                    border: Border.all(color: const Color(0xFFE0DCD0)),
+                    border: Border.all(color: const Color(0xFFD2D8DE)),
                     boxShadow: const [
                       BoxShadow(
-                        color: Color(0x161A2E25),
+                        color: Color(0x16182230),
                         blurRadius: 12,
                         offset: Offset(0, 3),
                       ),
@@ -1831,7 +1831,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
               height: 6,
               margin: const EdgeInsets.only(right: 4),
               decoration: const BoxDecoration(
-                color: Color(0xFF28894B),
+                color: Color(0xFF215190),
                 shape: BoxShape.circle,
               ),
             )

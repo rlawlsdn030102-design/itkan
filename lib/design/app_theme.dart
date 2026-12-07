@@ -1,27 +1,27 @@
 import 'package:flutter/material.dart';
 
-/// Shared visual language: Editorial Botanical Atelier with crisp Pretendard type.
+/// Shared visual language: Toss·Apple-style clean blue/grey with crisp Pretendard type.
 abstract final class FridgeTheme {
   static const fontFamily = 'Pretendard';
 
-  static const ink = Color(0xFF1A2E25);
-  static const sage = Color(0xFF20513C);
-  static const emeraldDeep = Color(0xFF133326);
-  static const emeraldMid = Color(0xFF1E4F3B);
-  static const sageSoft = Color(0xFFEAF2EC);
-  static const cream = Color(0xFFF8F6F0);
-  static const ivory = Color(0xFFEFECE3);
-  static const champagne = Color(0xFFD6C8AE);
-  static const muted = Color(0xFF5D6B62);
-  static const line = Color(0xFFE6E2D6);
-  static const terracotta = Color(0xFFB1411F);
-  static const terracottaSoft = Color(0xFFFDF2EC);
-  static const amber = Color(0xFF9C5B18);
-  static const amberSoft = Color(0xFFFCF4E6);
-  static const frost = Color(0xFF2B6E94);
-  static const frostSoft = Color(0xFFEAF3F8);
+  static const ink = Color(0xFF191F28);
+  static const sage = Color(0xFF1B64DA);
+  static const emeraldDeep = Color(0xFF1B64DA);
+  static const emeraldMid = Color(0xFF2272EB);
+  static const sageSoft = Color(0xFFE8F3FF);
+  static const cream = Color(0xFFF2F4F6);
+  static const ivory = Color(0xFFE5E8EB);
+  static const champagne = Color(0xFFD1D6DB);
+  static const muted = Color(0xFF4E5968);
+  static const line = Color(0xFFE5E8EB);
+  static const terracotta = Color(0xFFD0222F);
+  static const terracottaSoft = Color(0xFFFFEEEE);
+  static const amber = Color(0xFFA34F00);
+  static const amberSoft = Color(0xFFFFF4E5);
+  static const frost = Color(0xFF16708C);
+  static const frostSoft = Color(0xFFE6F6FA);
   static const surfaceElevated = Color(0xFFFFFFFF);
-  static const shadow = Color(0x0E1A2E25);
+  static const shadow = Color(0x0E191F28);
 
   static ThemeData get light {
     final scheme = ColorScheme.fromSeed(
@@ -37,10 +37,10 @@ abstract final class FridgeTheme {
       onSecondaryContainer: ink,
       onSurface: ink,
       onSurfaceVariant: muted,
-      surfaceContainerLow: const Color(0xFFF4F1E9),
+      surfaceContainerLow: const Color(0xFFECEEF1),
       surfaceContainerLowest: surfaceElevated,
       outline: line,
-      outlineVariant: const Color(0xFFDFDBD0),
+      outlineVariant: const Color(0xFFD1D8DE),
       error: terracotta,
     );
     return ThemeData(
@@ -70,13 +70,13 @@ abstract final class FridgeTheme {
         margin: const EdgeInsets.symmetric(vertical: 6),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(22),
-          side: const BorderSide(color: Color(0xFFEAE5D9)),
+          side: const BorderSide(color: Color(0xFFDDE2E6)),
         ),
       ),
       chipTheme: ChipThemeData(
         backgroundColor: surfaceElevated,
         selectedColor: sageSoft,
-        side: const BorderSide(color: Color(0xFFE2DED1)),
+        side: const BorderSide(color: Color(0xFFD3DAE0)),
         labelStyle: const TextStyle(
           fontFamily: fontFamily,
           fontSize: 12.5,
@@ -168,7 +168,7 @@ abstract final class FridgeTheme {
           foregroundColor: ink,
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          side: const BorderSide(color: Color(0xFFDDD7C9)),
+          side: const BorderSide(color: Color(0xFFCCD3DA)),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
@@ -197,11 +197,11 @@ abstract final class FridgeTheme {
         hintStyle: const TextStyle(color: muted, fontSize: 13.5),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE0DBD0)),
+          borderSide: const BorderSide(color: Color(0xFFD2D8DE)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
-          borderSide: const BorderSide(color: Color(0xFFE0DBD0)),
+          borderSide: const BorderSide(color: Color(0xFFD2D8DE)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(16),
@@ -259,7 +259,7 @@ abstract final class FridgeTheme {
           color: cream,
           fontSize: 13.5,
         ),
-        actionTextColor: const Color(0xFFD2E3BC),
+        actionTextColor: const Color(0xFFB9CDE6),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),

@@ -118,9 +118,9 @@ class EmeraldGradientButton extends StatelessWidget {
                 ? const [
                     FridgeTheme.emeraldDeep,
                     FridgeTheme.emeraldMid,
-                    Color(0xFF255D47),
+                    Color(0xFF3182F6),
                   ]
-                : const [Color(0xFFE0E2DD), Color(0xFFD4D7D1)],
+                : const [Color(0xFFDDDFE2), Color(0xFFD1D4D7)],
           ),
           border: Border.all(
             color: enabled
@@ -131,7 +131,7 @@ class EmeraldGradientButton extends StatelessWidget {
           boxShadow: enabled
               ? const [
                   BoxShadow(
-                    color: Color(0x30143528),
+                    color: Color(0x30122237),
                     blurRadius: 14,
                     offset: Offset(0, 6),
                   ),
@@ -171,7 +171,7 @@ class FreshnessPill extends StatelessWidget {
     final border = urgent
         ? const Color(0xFFEBC6B4)
         : fresh
-        ? const Color(0xFFCFE0D4)
+        ? const Color(0xFFCED6E1)
         : FridgeTheme.line;
     final fg = urgent
         ? FridgeTheme.terracotta
@@ -181,7 +181,7 @@ class FreshnessPill extends StatelessWidget {
     final dot = urgent
         ? FridgeTheme.terracotta
         : fresh
-        ? const Color(0xFF28894B)
+        ? const Color(0xFF215190)
         : FridgeTheme.muted.withValues(alpha: 0.55);
 
     return Container(
@@ -253,7 +253,7 @@ class AtelierHeroCard extends StatelessWidget {
         borderRadius: borderRadius,
         boxShadow: const [
           BoxShadow(
-            color: Color(0x28133326),
+            color: Color(0x28112135),
             blurRadius: 18,
             offset: Offset(0, 8),
           ),
@@ -270,7 +270,7 @@ class AtelierHeroCard extends StatelessWidget {
               colors: [
                 FridgeTheme.emeraldDeep,
                 FridgeTheme.emeraldMid,
-                Color(0xFF235842),
+                Color(0xFF3182F6),
               ],
               stops: [0.0, 0.55, 1.0],
             ),
@@ -321,7 +321,7 @@ class _AtelierGlowPainter extends CustomPainter {
       topRightGlow,
       Paint()
         ..shader = const RadialGradient(
-          colors: [Color(0x288CE0AE), Color(0x008CE0AE)],
+          colors: [Color(0x2886B0E6), Color(0x0086B0E6)],
         ).createShader(topRightGlow),
     );
     final bottomLeftGlow = Rect.fromCircle(
