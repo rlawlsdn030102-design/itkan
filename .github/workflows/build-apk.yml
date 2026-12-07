@@ -30,7 +30,7 @@ jobs:
         env:
           ITKAN_LOCAL_RELEASE: 'true'
         run: |
-          flutter pub get --enforce-lockfile
+          flutter pub get
           flutter build apk --release
 
       - name: Upload APK artifact
